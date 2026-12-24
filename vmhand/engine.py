@@ -3,11 +3,33 @@ import json
 import os
 import time
 
+from . import catalog
 from .policy import ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
 PRE = {'start': 'off', 'shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off'}
 POST = {'start': 'running', 'shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off'}
+
+
+def readiness(action, status, target):
+    if action not in target.actions:
+        return 'not_allowed'
+    if status['held']:
+        return 'operator_review_required'
+    if status['power'] != PRE[action]:
+        return 'wrong_power_state'
+    if action == 'start' and status['host_available_mib'] < target.min_free_mib:
+        return 'low_memory'
+    if action == 'checkpoint':
+        if not isinstance(status['snapshots'], int):
+            return status['snapshots']
+        if status['catalog']['status'] in ('inconsistent', 'unverified'):
+            return 'check_catalog'
+    if action in ('shutdown', 'suspend') and status['tools'] != 'running':
+        return 'authentication_required' if status['tools'] == 'authentication_required' else 'tools_not_ready'
+    if action == 'start' and not target.gui_start and status['snapshots'] == 'authentication_required':
+        return 'check_authentication'
+    return 'plan_first'
 
 
 def headroom(floor, read=available_mib, now=time.monotonic, sleep=time.sleep):
@@ -78,6 +100,10 @@ class Engine:
         if status['power'] == 'running':
             log = target.vmx.with_name('vmware.log')
             status['log_hint'] = recent_tools(log, time.time() - 300)
+        status['catalog'] = catalog.inspect(target.vmx)
+        if isinstance(status['snapshots'], int) and status['catalog'].get('count', status['snapshots']) != status['snapshots']:
+            status['catalog'] = {'status': 'inconsistent'}
+        status['actions'] = {action: readiness(action, status, target) for action in ACTIONS}
         return status
 
     def wait(self, vm, goal, seconds=20):
@@ -95,10 +121,17 @@ class Engine:
         if action == 'start':
             require(status['host_available_mib'] >= target.min_free_mib, 'low_memory')
         if action == 'checkpoint':
-            self.backend.snapshots(target)
+            self.check_catalog(target)
         if action in ('shutdown', 'suspend'):
             require(self.backend.tools(target) == 'running', 'tools_not_ready')
         return dict(vm=vm, action=action, expect=POST[action], start_window_seconds=120 if action == 'start' else 0)
+
+    def check_catalog(self, target):
+        snapshots = self.backend.snapshots(target)
+        metadata = catalog.inspect(target.vmx)
+        require(metadata['status'] not in ('inconsistent', 'unverified') and
+                metadata.get('count', len(snapshots)) == len(snapshots), 'check_catalog')
+        return snapshots
 
     def paths(self, vm, request_id):
         self.policy.target(vm)
@@ -149,7 +182,7 @@ class Engine:
                         headroom(target.min_free_mib)
                     if action == 'checkpoint':
                         name = ('vmhand-' + request_id).encode()
-                        before = self.backend.snapshots(target)
+                        before = self.check_catalog(target)
                         require(name not in before, 'checkpoint_exists')
                     live = self.backend.status(self.policy.target(vm))
                     require(live['power'] == PRE[action], 'state_changed')
@@ -163,7 +196,7 @@ class Engine:
                     self.backend.dispatch(target, action, request_id)
                     self.backend.wait(target, POST[action], 45)
                     if action == 'checkpoint':
-                        require(sorted(self.backend.snapshots(target)) == sorted([*before, name]), 'snapshot_not_verified')
+                        require(sorted(self.check_catalog(target)) == sorted([*before, name]), 'snapshot_not_verified')
                     append(out, dict(stage='verified'))
                     verified = True
                 except Exception:

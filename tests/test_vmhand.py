@@ -195,6 +195,24 @@ class Operations(TestCase):
             self.assertEqual(self.apply()['reason'], 'authentication_required')
         self.assertFalse(self.fake.calls)
 
+    def test_probe_explains_policy_and_catalog_conflict(self):
+        with patch('vmhand.catalog.inspect', return_value={'status': 'metadata_only', 'count': 2}):
+            status = self.engine.probe('lab')
+            self.assertEqual(status['catalog'], {'status': 'inconsistent'})
+            self.assertEqual(status['actions'], {'start': 'plan_first', 'suspend': 'wrong_power_state',
+                                                'shutdown': 'wrong_power_state', 'checkpoint': 'check_catalog'})
+            self.assertEqual(self.apply()['reason'], 'check_catalog')
+        self.assertFalse(self.fake.calls)
+
+    def test_metadata_does_not_grant_provider_access(self):
+        with patch('vmhand.catalog.inspect', return_value={'status': 'metadata_only', 'count': 1}), \
+                patch.object(self.fake, 'snapshots', side_effect=Denied('authentication_required')):
+            result = self.engine.probe('lab')
+            self.assertEqual(result['catalog']['count'], 1)
+            self.assertEqual(result['actions']['checkpoint'], 'authentication_required')
+            self.assertEqual(result['actions']['start'], 'check_authentication')
+            self.assertEqual(self.apply()['reason'], 'authentication_required')
+
     def test_tools_drop_before_shutdown(self):
         self.fake.power = 'running'
         with patch.object(self.fake, 'tools', side_effect=['running', 'unknown']):

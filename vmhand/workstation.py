@@ -7,7 +7,7 @@ import subprocess
 import threading
 import time
 
-from .policy import Denied, require
+from .policy import Denied, checked_path, require
 
 MAX_OUTPUT = 262144
 
@@ -50,6 +50,7 @@ def recent_tools(log, boot):
     # A version in the VMX cache precedes the actual Tools handshake on some builds.
     if not log.is_file() or log.is_symlink() or log.stat().st_mtime < boot:
         return 'unknown'
+    checked_path(str(log))
     with log.open('rb') as stream:
         stream.seek(max(0, os.fstat(stream.fileno()).st_size - 524288))
         lines = stream.read(524288).lower().splitlines()

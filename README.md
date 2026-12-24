@@ -43,13 +43,13 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 |---|---|---|
 | `inventory` | 无 | 只列操作者授权的别名和动作，不扫描宿主机目录 |
 | `inspect` | `vm` | 电源、磁盘锁、宿主可用内存、人工复核标记 |
-| `probe` | `vm` | 加查快照数量、Tools 访问能力、有限日志提示 |
+| `probe` | `vm` | 一次返回快照访问能力、本地快照关系、Tools 证据和每个动作的下一步 |
 | `wait` | `vm, goal, seconds` | 轮询 `running`、`off` 或 `suspended`，不发送电源动作 |
 | `plan` | `vm, action` | 读当前条件，确认动作是否允许，不保留执行权 |
 | `receipt` | `vm, request_id` | 查之前的动作及阶段，断连后先用这个 |
 | `apply` | `vm, action, request_id` | 只在策略允许至少一种动作时注册；每个请求最多派发一次 |
 
-例如 `probe` 返回 `power=off, snapshots=authentication_required, tools=not_running`，表示关机、无权读取快照、未运行，因此不能推断没有快照。`log_hint=handshake_seen` 仅代表日志内出现过连接序列，不证明用户登录、当前响应或应用就绪。
+例如 `probe` 返回 `power=off, snapshots=authentication_required, tools=not_running`，表示关机、官方命令需要认证、未运行，不能推断没有快照。此时若 `catalog` 同时显示 `status=metadata_only, count=1`，表示本地元数据和文件清单吻合，不代表可以恢复、内容完好或认证已通过。`actions` 按动作给出阻塞原因或 `plan_first`，不代表执行成功。`log_hint=handshake_seen` 仅代表日志内出现过连接序列，不证明用户登录、当前响应或应用就绪。
 
 ## 明确授权后才执行
 
