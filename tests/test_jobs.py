@@ -117,6 +117,14 @@ actions = ["file_trial"]
                 args = dict(vm='lab',action='file_trial',request_id='trialcase01')
                 self.assertEqual(engine.call('apply', **args).get('stage'), 'verified')
                 self.assertTrue(engine.call('apply', **args)['prior'])
+                read = dict(vm='lab', request_id='trialcase01')
+                result = Engine(load(cfg)).call('job_result', **read)
+                self.assertEqual((result['source'], result['bytes_verified']), ('local', 4096))
+                out = root/'state'/'lab.trialcase01.result'
+                out.write_bytes(b'changed')
+                self.assertEqual(engine.call('job_result', **read)['reason'], 'result_mismatch')
+                out.unlink()
+                self.assertEqual(engine.call('job_result', **read)['source'], 'guest')
                 self.assertEqual(engine.call('plan',vm='lab',action='file_trial')['reason'], 'job_session_required')
 
     def test_revoke_before_run(self):
@@ -131,6 +139,39 @@ actions = ["file_trial"]
             with self.assertRaisesRegex(Denied, 'revoked'):
                 jobs.trial(intercept, guard, 1)
             self.assertNotIn(b'run', seen)
+
+    def test_lost_run_reply_recovered_in_fresh_client_without_replay(self):
+        from types import SimpleNamespace
+        from vmhand.results import TrialRecord
+        with self.link() as link, tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            target = SimpleNamespace(pipe='a'*32, vmx=root/'sample.vmx', name='lab')
+            policy = SimpleNamespace(state=root, current=lambda: None)
+            seen = []
+            def cut(frame):
+                verb = frame.split()[2]
+                seen.append(verb)
+                result = link(frame)
+                if verb == b'run':
+                    raise BrokenPipeError()
+                return result
+            record = TrialRecord(policy, target, 'trialcut01')
+            with self.assertRaises(BrokenPipeError):
+                jobs.trial(cut, policy.current, record=record)
+            self.assertFalse(record.output.exists())
+            count = len(seen)
+            new = TrialRecord(policy, target, 'trialcut01')
+            self.assertEqual(new.recover(cut)['bytes_verified'], 4096)
+            self.assertEqual(seen.count(b'run'), 1)
+            self.assertEqual(set(seen[count:]), {b'receipt', b'get'})
+            self.assertFalse(new.output.exists())
+            target.pipe = 'b'*32
+            other = TrialRecord(policy, target, 'trialcut01')
+            with self.assertRaisesRegex(Denied, 'invalid_trial_record'):
+                other.recover(self.fail)
+            new.path.write_bytes(new.path.read_bytes()[:-1])
+            with self.assertRaisesRegex(Denied, 'invalid_trial_record'):
+                new.recover(self.fail)
 
     def test_lost_reply_and_wrong_input(self):
         for integrity in (True, False):

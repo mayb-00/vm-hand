@@ -12,7 +12,7 @@ def main():
     commands = parser.add_subparsers(dest='tool', required=True)
     for name, fields in {'serve': (), 'inventory': (), 'inspect': ('vm',), 'probe': ('vm',), 'guest_panel': ('vm',),
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
-                         'receipt': ('vm', 'request_id'), 'wait': ('vm', 'goal')}.items():
+                         'receipt': ('vm', 'request_id'), 'job_result': ('vm', 'request_id'), 'wait': ('vm', 'goal')}.items():
         cmd = commands.add_parser(name)
         for field in fields:
             cmd.add_argument(field)

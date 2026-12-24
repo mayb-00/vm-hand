@@ -140,16 +140,22 @@ class Workstation:
                 return panel.cancel(link)
             return panel.inspect(link)
 
-    def file_trial(self, vm, *, execute):
-        from . import jobs
+    def file_trial(self, vm, *, execute, token=None):
+        from . import jobs, results
         require(vm.pipe is not None, 'panel_disabled')
         raw = self.vmrun('list')
         require(parse_list(raw, vm.vmx) and len(raw.splitlines()) == 2, 'dedicated_guest_required')
         with panel.connect(self.policy, vm) as link:
             if execute:
-                jobs.trial(link, self.policy.current)
+                jobs.trial(link, self.policy.current, record=results.TrialRecord(self.policy, vm, token))
             else:
                 jobs.available(link)
+
+    def job_result(self, vm, record):
+        raw = self.vmrun('list')
+        require(parse_list(raw, vm.vmx) and len(raw.splitlines()) == 2, 'dedicated_guest_required')
+        with panel.connect(self.policy, vm) as link:
+            return record.recover(link)
 
     def desktop_shutdown(self, vm, *, execute):
         from .desktop import Desktop
@@ -203,7 +209,7 @@ class Workstation:
         if action == 'cancel_sysprep':
             return self.guest_panel(vm, cancel=True)
         if action == 'file_trial':
-            return self.file_trial(vm, execute=True)
+            return self.file_trial(vm, execute=True, token=token)
         raise Denied('unsupported')
 
     def wait(self, vm, goal, seconds):

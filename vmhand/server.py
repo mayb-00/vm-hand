@@ -48,6 +48,11 @@ def server(engine):
 
     if any(t.pipe for t in engine.policy.targets.values()):
         @app.tool(annotations=read)
+        async def job_result(vm: str, request_id: str) -> dict[str, Any]:
+            """Verify a prior file trial locally or query its guest result. Does not replay or clear a hold."""
+            return await to_thread(engine.call, 'job_result', vm=vm, request_id=request_id)
+
+        @app.tool(annotations=read)
         async def guest_panel(vm: str) -> dict[str, Any]:
             """Inspect the verified Sysprep dialog via a local guest session. Never returns pixels or text."""
             return await to_thread(engine.call, 'guest_panel', vm=vm)

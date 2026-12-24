@@ -3,7 +3,7 @@ import json
 import os
 import time
 
-from . import catalog, saved
+from . import catalog, history, saved
 from .policy import ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
@@ -65,7 +65,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel'), 'unknown_tool')
+            require(tool in ('inventory', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'job_result'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -106,6 +106,7 @@ class Engine:
         if status['power'] == 'running':
             log = target.vmx.with_name('vmware.log')
             status['log_hint'] = recent_tools(log, time.time() - 300)
+        status['power_history'] = history.inspect(target.vmx)
         status['catalog'] = catalog.inspect(target.vmx)
         if isinstance(status['snapshots'], int) and status['catalog'].get('count', status['snapshots']) != status['snapshots']:
             status['catalog'] = {'status': 'inconsistent'}
@@ -121,6 +122,23 @@ class Engine:
         require(not status['held'], 'operator_review_required')
         require(status['power'] == 'running', 'wrong_power_state')
         return self.backend.guest_panel(target)
+
+    def job_result(self, vm, request_id):
+        from .results import TrialRecord
+        self.policy.current()
+        target = self.policy.target(vm)
+        prior = self.receipt(vm, request_id)
+        require(prior['action'] == 'file_trial' and prior['stage'] in ('dispatched', 'unconfirmed', 'verified'),
+                'no_job_result')
+        record = TrialRecord(self.policy, target, request_id)
+        record.proof()
+        if record.output.exists():
+            result = record.local()
+        else:
+            require(self.inspect(vm)['power'] == 'running', 'guest_result_unavailable')
+            result = self.backend.job_result(target, record)
+        # Never convert a recovered result into a second dispatch or release a review hold.
+        return dict(**self.receipt(vm, request_id), **result)
 
     def wait(self, vm, goal, seconds=20):
         require(goal in ('running', 'off', 'suspended') and type(seconds) is int and 1 <= seconds <= 90, 'invalid_wait')

@@ -28,7 +28,7 @@ def available(link):
     return match[1]
 
 
-def trial(link, current, size=SIZE):
+def trial(link, current, size=SIZE, *, record=None):
     require(type(size) is int and 1 <= size <= 65536, 'job_size')
     deadline = time.monotonic() + 90
     session = available(link)
@@ -40,8 +40,13 @@ def trial(link, current, size=SIZE):
     def check(command, expected):
         require(time.monotonic() < deadline, 'job_timeout')
         current()
-        require(ask(link, command) == expected, 'job_not_verified')
+        reply = ask(link, command)
+        require(reply == expected, 'job_not_verified')
+        return reply
 
+    if record is not None:
+        require(size == SIZE, 'job_size')
+        record.reserve(session, job, sha)
     check(f'begin {key} {size} {sha}', 'accepted')
     for offset in range(0, size, BLOCK):
         chunk = data[offset:offset + BLOCK]
@@ -49,7 +54,11 @@ def trial(link, current, size=SIZE):
         check(f'put {key} {offset} {encoded}', f'received {offset + len(chunk)}')
     check(f'run {key}', 'verified')
     check(f'receipt {key}', 'verified')
+    returned = bytearray()
     for offset in range(0, size, BLOCK):
         expected = base64.b64encode(data[offset:offset + BLOCK]).decode('ascii')
-        check(f'get {key} {offset}', f'data {offset} {expected}')
+        reply = check(f'get {key} {offset}', f'data {offset} {expected}')
+        returned.extend(base64.b64decode(reply.split(' ')[2], validate=True))
+    if record is not None:
+        record.persist(returned)
     return size

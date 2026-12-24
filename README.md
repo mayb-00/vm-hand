@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.5 是实验预览版。支持独立的挂起恢复权限，以及可选的[无截图正常关机](docs/desktop.md)。保留[来宾文件往返验证](docs/jobs.md)，仅传输自动生成的测试字节。默认只读。对加密虚拟机，能列出实例不代表能读取快照或登录来宾。不会把认证失败解释为没有快照，也不会在失败时自动强制断电。
+> 0.6 是实验预览版。支持作业结果断线复核和只读电源历史。支持独立的挂起恢复权限，以及可选的[无截图正常关机](docs/desktop.md)。保留[来宾文件往返验证](docs/jobs.md)，仅传输自动生成的测试字节。默认只读。对加密虚拟机，能列出实例不代表能读取快照或登录来宾。不会把认证失败解释为没有快照，也不会在失败时自动强制断电。
 
 ## 一次配置
 
@@ -47,8 +47,11 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `wait` | `vm, goal, seconds` | 轮询 `running`、`off` 或 `suspended`，不发送电源动作 |
 | `plan` | `vm, action` | 读当前条件，确认动作是否允许，不保留执行权 |
 | `receipt` | `vm, request_id` | 查之前的动作及阶段，断连后先用这个 |
+| `job_result` | `vm, request_id` | 配置串口时可用；只复核先前的文件试验结果，不重跑、不解除暂停 |
 | `apply` | `vm, action, request_id` | 只在策略允许至少一种动作时注册；每个请求最多派发一次 |
 | `guest_panel` | `vm` | 可选的来宾内 Sysprep 窗口核验，不截屏，不回传窗口文字 |
+
+`probe.power_history` 最多检查当前及连续三个轮转日志各自末尾 512 KiB，按从旧到新的顺序列出每段最后八个固定事件类别，不输出原文或时间。`sleep_s1`、`wake_s1` 表示出现相应电源标记，并不证明睡眠原因；`guest_request` 不等于关机。日志变动、缺失和截断会影响证据，任何历史标记均不授予操作权限。
 
 例如 `probe` 返回 `power=off, snapshots=authentication_required, tools=not_running`，表示关机、官方命令需要认证、未运行，不能推断没有快照。此时若 `catalog` 同时显示 `status=metadata_only, count=1`，表示本地元数据和文件清单吻合，不代表可以恢复、内容完好或认证已通过。`actions` 按动作给出阻塞原因或 `plan_first`，不代表执行成功。`log_hint=handshake_seen` 仅代表日志内出现过连接序列，不证明用户登录、当前响应或应用就绪。
 
