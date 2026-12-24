@@ -162,7 +162,7 @@ actions = ["cancel_sysprep"]
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder)/'build'
             subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(source),
-                            '-Output',str(out)], timeout=35, check=True, capture_output=True)
+                            '-Output',str(out)], timeout=35, check=True)
             commands = []
             with patch('vmhand.panel.secrets.token_hex', return_value='a'*32):
                 fake = Fixture()

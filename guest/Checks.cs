@@ -22,7 +22,7 @@ namespace VmHand {
         [DllImport("user32.dll", CharSet=CharSet.Unicode)]
         static extern IntPtr CreateWindowEx(int ex, string cls, string text, int style, int x, int y,
             int width, int height, IntPtr parent, IntPtr id, IntPtr module, IntPtr param);
-        [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+        [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, int flags, int access, IntPtr security);
         [DllImport("user32.dll", SetLastError=true)] static extern bool SetThreadDesktop(IntPtr desktop);
         [DllImport("user32.dll")] static extern bool EnableWindow(IntPtr h, bool enable);
@@ -102,8 +102,8 @@ namespace VmHand {
             Protocol();
             Console.WriteLine("Session checks passed");
             IntPtr desktop=CreateDesktop("VMHand_"+Guid.NewGuid().ToString("N"),IntPtr.Zero,IntPtr.Zero,0,0x01FF,IntPtr.Zero);
-            Check(desktop!=IntPtr.Zero);
-            if (!SetThreadDesktop(desktop)) return 2;
+            if (desktop==IntPtr.Zero) { Console.WriteLine("CreateDesktop error: "+Marshal.GetLastWin32Error()); return 2; }
+            if (!SetThreadDesktop(desktop)) { Console.WriteLine("SetThreadDesktop error: "+Marshal.GetLastWin32Error()); return 2; }
             try { Windows(); }
             catch (Exception error) { Console.WriteLine(error.GetType().Name+" check="+index); return 1; }
             // Process exit releases the isolated desktop and its windows as one fixture.
