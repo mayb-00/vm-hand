@@ -180,6 +180,44 @@ class Operations(TestCase):
             self.fake.power = state
             self.assertEqual(self.review()['reason'], 'idle_required')
 
+    def test_guide_exhaustive_never_dispatches(self):
+        from vmhand.guide import GOALS
+        for power in ('off', 'running', 'unknown', 'suspended'):
+            self.fake.power = power
+            for memory in (8000, 10000):
+                self.fake.memory = memory
+                for goal in GOALS:
+                    response = self.engine.call('guide', vm='lab', goal=goal)
+                    if goal == 'recover':
+                        self.assertEqual(response['reason'], 'request_id_required')
+                        continue
+                    self.assertFalse(response['dispatched'])
+                    call = response['next_call']
+                    if power == 'unknown':
+                        self.assertIsNone(call)
+                    if call:
+                        self.assertEqual(call['tool'], 'plan')
+                        self.assertIn(call['arguments']['action'], self.policy.target('lab').actions)
+        self.assertFalse(self.fake.calls)
+
+    def test_guide_preserves_suspension_and_prior_intent(self):
+        self.saved_fixture()
+        self.assertEqual(self.engine.guide('lab', 'running')['next_call']['arguments']['action'], 'resume')
+        self.assertEqual(self.engine.guide('lab', 'off')['reason'], 'preserve_saved_session')
+        self.assertEqual(self.engine.guide('lab', 'recover', 'missing01')['status'], 'review')
+        (self.policy.state/'lab.hold').touch()
+        self.assertIsNone(self.engine.guide('lab', 'running')['next_call'])
+        self.assertFalse(self.fake.calls)
+
+    def test_guide_ambiguous_never_retries(self):
+        with patch.object(self.fake, 'dispatch', side_effect=Denied('native_timeout')):
+            result = self.apply()
+        self.assertEqual(result['stage'], 'unconfirmed')
+        advice = self.engine.guide('lab', 'recover', 'testcase01')
+        self.assertIsNone(advice['next_call'])
+        self.assertEqual(advice['reason'], 'do_not_repeat')
+        self.assertEqual(advice['receipt']['stage'], 'unconfirmed')
+
     def test_only_allowlisted_aliases_actions_and_ids(self):
         for token in ['../notlocal', 'bad', 'testcase01\n', 'X' * 64, None, 3]:
             self.assertFalse(self.apply(token=token)['ok'])
@@ -391,12 +429,15 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','inspect','probe','wait','plan','receipt','restore_review'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','restore_review'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)
                 self.assertEqual(result.structuredContent, json.loads(cli.stdout))
                 self.assertNotIn(str(cfg.parent), result.content[0].text)
+                guide = await session.call_tool('guide', {'vm':'lab', 'goal':'recover', 'request_id':'unknown01'})
+                self.assertEqual(guide.structuredContent['status'], 'review')
+                self.assertIsNone(guide.structuredContent['next_call'])
                 answer = await session.call_tool('inspect', {'vm': 'missing'})
                 self.assertEqual(answer.structuredContent['reason'], 'unknown_vm')
 

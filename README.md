@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.7 是实验预览版。新增[快照谱系复核](docs/recovery.md)，不执行回滚。支持作业结果断线复核和只读电源历史。支持独立的挂起恢复权限，以及可选的[无截图正常关机](docs/desktop.md)。保留[来宾文件往返验证](docs/jobs.md)，仅传输自动生成的测试字节。默认只读。对加密虚拟机，能列出实例不代表能读取快照或登录来宾。不会把认证失败解释为没有快照，也不会在失败时自动强制断电。
+> 0.8 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 一次配置
 
@@ -39,9 +39,17 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 可以先对模型说：**“检查 lab 是否正在运行，说明哪些操作受限，不要启动它。”**
 
+`guide(vm="lab", goal="running")` 区分已运行、冷启动、恢复挂起和权限不足。`next_call` 至多包含一个只读工具及参数，不会建议直接写入。目标可选 `running`、`off`、`suspended`、`panel`、`file_trial` 或 `checkpoint`。断线时指定 `goal="recover"` 和原 `request_id`，不换号。`status=observed` 只描述电源，不代表工作环境就绪。
+
+```powershell
+& $hand --config $cfg guide lab running
+& $hand --config $cfg guide lab recover --request-id boot-demo-0001
+```
+
 | 工具 | 输入 | 结果 |
 |---|---|---|
 | `inventory` | 无 | 只列操作者授权的别名和动作，不扫描宿主机目录 |
+| `guide` | `vm, goal, request_id?` | 按目标给出下一步只读调用或阻塞原因，不派发动作 |
 | `inspect` | `vm` | 电源、磁盘锁、宿主可用内存、人工复核标记 |
 | `probe` | `vm` | 一次返回快照访问能力、本地快照关系、Tools 证据和每个动作的下一步 |
 | `wait` | `vm, goal, seconds` | 轮询 `running`、`off` 或 `suspended`，不发送电源动作 |
@@ -75,10 +83,10 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 ## 验证范围
 
-使用官方 MCP 客户端进行独立进程协议测试，合成后端覆盖并发、故障、策略撤销和快照集合变化。Windows Workstation 26H2 已进行本机只读探查和一次真实来宾交互。使用串口和官方 MCP 客户端在已获许可的英文 Windows 11 审核桌面取消 Sysprep 后，独立进程回读窗口缺席，三轮断开重连后仍一致。没有使用截图、键鼠模拟或传递密码。这不是任意 GUI 或跨登录自动控制的证明。已用本包 MCP 实测一次 GUI 冷启动和独立进程查回执，正常关机由外部测试工具完成。其他写操作的回归以合成后端为主，不能据此推断真实来宾验收通过。CI 不需要 VMware，不启动真实来宾。
+使用官方 MCP 客户端进行独立进程协议测试，合成后端覆盖并发、故障、策略撤销和快照集合变化。Windows Workstation 26H2 已进行本机只读探查和一次真实来宾交互。使用串口和官方 MCP 客户端在已获许可的英文 Windows 11 审核桌面取消 Sysprep 后，独立进程回读窗口缺席，三轮断开重连后仍一致。没有使用截图、键鼠模拟或传递密码。这不是任意 GUI 或跨登录自动控制的证明。另有一次 S1 挂起恢复及正常关机，随后用本包独立的 MCP 客户端连续完成三轮冷启动、Tools 连接观察、串口服务端核验和正常关机。六项请求全部独立查回执，关机后检查无磁盘锁。不是长时间稳定性、真实文件作业或快照回滚的证明。CI 不需要 VMware，不启动真实来宾。
 
 ```powershell
 .\.venv\Scripts\python.exe -I -m unittest discover -s tests -v
 ```
 
-当前没有任意 Shell、来宾登录、文件传输、截图、自动输入密码或快照回退接口。后续工作和已有工具比较见 [设计记录](docs/design.md)。
+当前没有任意 Shell、来宾登录、任意文件访问、截图、自动输入密码或快照回退接口。后续工作和已有工具比较见 [设计记录](docs/design.md)。

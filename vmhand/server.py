@@ -7,11 +7,12 @@ from mcp.types import ToolAnnotations
 
 Action = Literal['start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial']
 Goal = Literal['running', 'off', 'suspended']
+Intent = Literal['running', 'off', 'suspended', 'panel', 'file_trial', 'checkpoint', 'recover']
 
 
 def server(engine):
     app = FastMCP('VM Hand', instructions=(
-        'Start with inventory and probe. Only aliases in the local policy are in scope. '
+        'Start with inventory then guide. For an interrupted request use guide with goal recover. Only aliases in the local policy are in scope. '
         'Plan before changing power. Persist one request_id per intent. On a disconnect, '
         'read receipt, never create a replacement request. Never ask for credentials.'), log_level='ERROR')
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -20,6 +21,11 @@ def server(engine):
     def inventory() -> dict[str, Any]:
         """List local VM aliases and operator-approved actions, without raw VMX paths."""
         return engine.call('inventory')
+
+    @app.tool(annotations=read)
+    async def guide(vm: str, goal: Intent, request_id: str | None = None) -> dict[str, Any]:
+        """Suggest one read-only next call, never an action. For recover pass the original request_id only."""
+        return await to_thread(engine.call, 'guide', vm=vm, goal=goal, request_id=request_id)
 
     @app.tool(annotations=read)
     async def inspect(vm: str) -> dict[str, Any]:

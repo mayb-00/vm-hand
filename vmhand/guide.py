@@ -1,0 +1,72 @@
+"""Goal-level navigation. Never creates grants, dispatches actions or invents new IDs."""
+from .policy import Denied, require
+
+GOALS = ('running', 'off', 'suspended', 'panel', 'file_trial', 'checkpoint', 'recover')
+
+
+def suggest(engine, vm, goal, request_id=None):
+    engine.policy.current()
+    require(goal in GOALS, 'unknown_goal')
+    target = engine.policy.target(vm)
+    result = dict(vm=vm, goal=goal, dispatched=False)
+
+    def step(status, reason, tool=None, **kwargs):
+        engine.policy.current()
+        return dict(**result, status=status, reason=reason,
+                    next_call={'tool': tool, 'arguments': dict(vm=vm, **kwargs)} if tool else None)
+
+    if goal == 'recover':
+        require(request_id is not None, 'request_id_required')
+        try:
+            prior = engine.receipt(vm, request_id)
+        except Denied as exc:
+            return step('review', str(exc))
+        result['receipt'] = prior
+        if prior['action'] == 'file_trial' and target.pipe and prior['stage'] in ('verified', 'dispatched', 'unconfirmed'):
+            return step('review' if prior['held'] else 'check', 'verify_result_only', 'job_result', request_id=request_id)
+        if prior['held'] or prior['stage'] != 'verified':
+            return step('review', 'do_not_repeat')
+        return step('check', 'prior_verified_check_current', 'inspect')
+    require(request_id is None, 'use_recover_for_prior_request')
+    state = engine.inspect(vm)
+    power = state['power']
+    result.update(power=power, held=state['held'])
+    if state['held']:
+        return step('review', 'operator_review_required')
+    if power not in ('running', 'off', 'suspended'):
+        return step('review', 'unknown_power')
+    if power == goal:
+        return step('observed', 'power_only')
+    if goal == 'panel':
+        if not target.pipe:
+            return step('blocked', 'panel_disabled')
+        if power != 'running':
+            return step('blocked', 'running_guest_required')
+        return step('check', 'requires_active_session', 'guest_panel')
+    if goal == 'running':
+        action = 'resume' if power == 'suspended' else 'start'
+    elif goal == 'off':
+        if power != 'running':
+            return step('review', 'preserve_saved_session')
+        action = 'shutdown' if 'shutdown' in target.actions else 'desktop_shutdown'
+        if not set(target.actions).intersection(('shutdown', 'desktop_shutdown')):
+            return step('blocked', 'not_allowed')
+    elif goal == 'suspended':
+        if power != 'running':
+            return step('blocked', 'running_guest_required')
+        action = 'suspend'
+    else:
+        action = goal
+    if action not in target.actions:
+        return step('blocked', 'not_allowed')
+    if action in ('start', 'resume') and state['host_available_mib'] < target.min_free_mib:
+        return step('blocked', 'low_memory')
+    if action == 'checkpoint' and power != 'off':
+        return step('blocked', 'cold_off_required')
+    if action == 'file_trial' and power != 'running':
+        return step('blocked', 'running_guest_required')
+    if action in ('shutdown', 'desktop_shutdown', 'suspend'):
+        result['prerequisite'] = 'idle_and_results_collected'
+    if action in ('resume', 'start'):
+        result['prerequisite'] = 'exclusive_session_and_shutdown_path'
+    return step('check', 'plan_required', 'plan', action=action)

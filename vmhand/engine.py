@@ -65,7 +65,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'job_result', 'restore_review'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'job_result', 'restore_review'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -85,6 +85,10 @@ class Engine:
 
     def inventory(self):
         return {'targets': [{'vm': t.name, 'allowed': list(t.actions)} for t in self.policy.targets.values()]}
+
+    def guide(self, vm, goal, request_id=None):
+        from .guide import suggest
+        return suggest(self, vm, goal, request_id)
 
     def inspect(self, vm):
         target = self.policy.target(vm)
