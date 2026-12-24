@@ -60,6 +60,16 @@ class Fake:
         self.calls.append(action)
         if action == 'checkpoint':
             self.snaps.append(('vmhand-' + token).encode())
+            fields = {'snapshot.numSnapshots': len(self.snaps), 'snapshot.current': len(self.snaps)}
+            for i, label in enumerate(self.snaps):
+                fields[f'snapshot{i}.uid'] = i + 1
+                fields[f'snapshot{i}.parent'] = i
+                fields[f'snapshot{i}.displayName'] = label.decode()
+                fields[f'snapshot{i}.filename'] = f'node{i}.vmsn'
+                path = target.vmx.with_name(f'node{i}.vmsn')
+                if not path.exists():
+                    path.write_bytes(b'synthetic')
+            target.vmx.with_suffix('.vmsd').write_bytes(''.join(f'{key} = "{v}"\n' for key, v in fields.items()).encode())
         else:
             self.power = {'start': 'running', 'resume': 'running', 'shutdown': 'off', 'suspend': 'suspended'}[action]
 
@@ -129,6 +139,46 @@ class Operations(TestCase):
         self.assertEqual(self.apply('start')['reason'], 'request_conflict')
         self.assertEqual(self.fake.calls, ['checkpoint'])
         self.assertNotIn('private-name', json.dumps(self.engine.probe('lab')))
+
+    def review(self, anchor='anchor001', safety='safety001'):
+        return self.engine.call('restore_review', vm='lab', anchor=anchor, safety=safety)
+
+    def anchors(self):
+        for token in ('anchor001', 'safety001'):
+            self.assertEqual(self.apply(token=token)['stage'], 'verified')
+
+    def test_review_requires_two_verified_checkpoints_and_never_grants_restore(self):
+        self.assertEqual(self.review()['reason'], 'no_receipt')
+        self.anchors()
+        result = self.review()
+        self.assertEqual(result['status'], 'lineage_verified')
+        self.assertFalse(result['restore_authorized'])
+        self.assertEqual(result['results_collected'], 'not_verified')
+        self.assertEqual(self.review('anchor001', 'anchor001')['reason'], 'distinct_checkpoints_required')
+        self.assertEqual(self.review('safety001', 'anchor001')['reason'], 'safety_not_current')
+        self.assertEqual(self.apply('restore')['reason'], 'unsupported')
+        self.assertEqual(self.fake.calls, ['checkpoint', 'checkpoint'])
+
+    def test_review_rejects_changed_identity_and_external_label(self):
+        self.anchors()
+        self.fake.snaps[1] = b'vmhand-foreign01'
+        self.assertEqual(self.review()['reason'], 'checkpoint_ambiguous')
+        self.fake.snaps[1] = b'vmhand-anchor001'
+        self.policy.target('lab').vmx.with_name('node1.vmsn').write_bytes(b'replaced')
+        self.assertEqual(self.review()['reason'], 'checkpoint_proof_changed')
+
+    def test_anchor_not_reconstructed_after_loss(self):
+        self.anchors()
+        path = self.policy.state/'lab.anchor001.anchor'
+        path.unlink()
+        self.assertEqual(self.review()['reason'], 'checkpoint_proof_missing')
+        self.assertFalse(path.exists())
+
+    def test_running_or_suspended_blocks_review(self):
+        self.anchors()
+        for state in ('running', 'suspended', 'unknown'):
+            self.fake.power = state
+            self.assertEqual(self.review()['reason'], 'idle_required')
 
     def test_only_allowlisted_aliases_actions_and_ids(self):
         for token in ['../notlocal', 'bad', 'testcase01\n', 'X' * 64, None, 3]:
@@ -341,7 +391,7 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','inspect','probe','wait','plan','receipt'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','inspect','probe','wait','plan','receipt','restore_review'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)

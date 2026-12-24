@@ -46,6 +46,11 @@ def server(engine):
         """Read a prior action. Only verified means the expected result was observed."""
         return engine.call('receipt', vm=vm, request_id=request_id)
 
+    @app.tool(annotations=read)
+    async def restore_review(vm: str, anchor: str, safety: str) -> dict[str, Any]:
+        """Compare two verified offline checkpoint request IDs. Never authorizes or performs a restore."""
+        return await to_thread(engine.call, 'restore_review', vm=vm, anchor=anchor, safety=safety)
+
     if any(t.pipe for t in engine.policy.targets.values()):
         @app.tool(annotations=read)
         async def job_result(vm: str, request_id: str) -> dict[str, Any]:

@@ -3,7 +3,7 @@ import json
 import os
 import time
 
-from . import catalog, history, saved
+from . import catalog, history, recovery, saved
 from .policy import ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
@@ -65,7 +65,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'job_result'), 'unknown_tool')
+            require(tool in ('inventory', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'job_result', 'restore_review'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -172,6 +172,9 @@ class Engine:
         expected = GUEST.get(action, POST[action])
         return dict(vm=vm, action=action, expect=expected, start_window_seconds=120 if action in BOOT else 0)
 
+    def restore_review(self, vm, anchor, safety):
+        return recovery.review(self, vm, anchor, safety)
+
     def check_catalog(self, target):
         snapshots = self.backend.snapshots(target)
         metadata = catalog.inspect(target.vmx)
@@ -231,7 +234,8 @@ class Engine:
                     if action == 'checkpoint':
                         name = ('vmhand-' + request_id).encode()
                         before = self.check_catalog(target)
-                        require(name not in before, 'checkpoint_exists')
+                        saved.require_cold(target.vmx)
+                        require(all(label.lower() != name for label in before), 'checkpoint_exists')
                     live = self.backend.status(self.policy.target(vm))
                     require(live['power'] == PRE[action], 'state_changed')
                     if action in BOOT:
@@ -250,7 +254,10 @@ class Engine:
                     if action == 'desktop_shutdown':
                         self.backend.verify_shutdown(target)
                     if action == 'checkpoint':
-                        require(sorted(self.check_catalog(target)) == sorted([*before, name]), 'snapshot_not_verified')
+                        after = self.check_catalog(target)
+                        require(sorted(after) == sorted([*before, name]), 'snapshot_not_verified')
+                        saved.require_cold(target.vmx)
+                        recovery.evidence(self.policy, target, request_id, after, create=True)
                     append(out, dict(stage='verified'))
                     verified = True
                 except Exception:
