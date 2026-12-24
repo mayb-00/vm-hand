@@ -72,6 +72,14 @@ class Wire(unittest.TestCase):
         self.assertEqual(len(result.stdout), len(payload))
         self.assertTrue(result.stdout == payload)
 
+    def test_framed_input_preserves_binary_preamble(self):
+        payload = b'\xef\xbb\xbfVJ\x01\x00\xff'
+        for prefix in (b'', b'\xef\xbb\xbf'):
+            result = subprocess.run([self.exe, '--worker-framed'], input=prefix+b'VJ\x01'+payload,
+                                    stdout=subprocess.PIPE, timeout=15, check=True,
+                                    env=dict(os.environ, TEMP=self.dir.name, TMP=self.dir.name))
+            self.assertEqual(result.stdout, payload)
+
     def test_binary_boundaries(self):
         for size in (1, 383, 384, 385, 4096, 65536):
             with self.subTest(size=size), self.link() as link:

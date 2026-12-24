@@ -86,7 +86,8 @@ namespace VmHand {
             Check(fault.Reply(prefix+"cancel "+id)==prefix+"denied");
         }
         static int Main(string[] args) {
-            if (args.Length == 1 && args[0] == "--worker") return Worker.Run();
+            if (args.Length == 1 && args[0] == "--worker") return Worker.Run(false);
+            if (args.Length == 1 && args[0] == "--worker-framed") return Worker.Run(true);
             if (args.Length == 1 && args[0] == "--fixture-job") {
                 var jobs = new Jobs(Worker.Execute);
                 string line;

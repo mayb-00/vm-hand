@@ -89,7 +89,7 @@ namespace VmHand {
 
         static int Main(string[] args) {
             try {
-                if (args.Length == 1 && args[0] == "--worker") return Worker.Run();
+                if (args.Length == 1 && args[0] == "--worker-framed") return Worker.Run(true);
                 if (args.Length > 0) return 2;
                 if (!Panel.InLab()) { Console.WriteLine("Not a supported VMware guest."); return 3; }
                 Console.WriteLine("VM Hand | Windows guest | no screenshots, no network, no installation");

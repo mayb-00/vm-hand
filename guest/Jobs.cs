@@ -28,9 +28,20 @@ namespace VmHand {
                 return result.ToArray();
             }
         }
-        internal static int Run() {
+        internal static int Run(bool framed) {
             try {
-                byte[] bytes = Read(Console.OpenStandardInput());
+                Stream input = Console.OpenStandardInput();
+                if (framed) {
+                    // Framework Process may flush a UTF-8 preamble when creating
+                    // StandardInput. Only interpret it BEFORE our binary marker.
+                    int first = input.ReadByte();
+                    if (first == 0xef) {
+                        if (input.ReadByte() != 0xbb || input.ReadByte() != 0xbf) return 6;
+                        first = input.ReadByte();
+                    }
+                    if (first != 'V' || input.ReadByte() != 'J' || input.ReadByte() != 1) return 6;
+                }
+                byte[] bytes = Read(input);
                 var dir = new DirectoryInfo(Path.GetTempPath());
                 if (dir.FullName.StartsWith(@"\\") || new DriveInfo(dir.Root.FullName).DriveType != DriveType.Fixed) return 2;
                 for (var p = dir; p != null; p = p.Parent)
@@ -53,7 +64,7 @@ namespace VmHand {
         internal static byte[] Execute(byte[] input) {
             if (input.Length == 0 || input.Length > Limit) throw new InvalidDataException();
             string path = Assembly.GetExecutingAssembly().Location;
-            var start = new ProcessStartInfo(path, "--worker");
+            var start = new ProcessStartInfo(path, "--worker-framed");
             start.UseShellExecute = false;
             start.WorkingDirectory = Path.GetDirectoryName(path);
             start.RedirectStandardInput = true;
@@ -63,7 +74,10 @@ namespace VmHand {
                 byte[] result = null;
                 var exchange = new Thread(delegate() {
                     try {
-                        using (Stream stdin = child.StandardInput.BaseStream) stdin.Write(input,0,input.Length);
+                        using (Stream stdin = child.StandardInput.BaseStream) {
+                            stdin.Write(new byte[] { 86, 74, 1 },0,3);
+                            stdin.Write(input,0,input.Length);
+                        }
                         result = Read(child.StandardOutput.BaseStream);
                     } catch { result = null; }
                 });
