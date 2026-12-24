@@ -151,6 +151,43 @@ class Workstation:
             else:
                 jobs.available(link)
 
+    def desktop_shutdown(self, vm, *, execute):
+        from .desktop import Desktop
+        require(os.name == 'nt' and vm.pipe is not None, 'desktop_unavailable')
+        log = checked_path(str(vm.vmx.with_name('vmware.log')))
+        def guard():
+            self.policy.current()
+            raw = self.vmrun('list')
+            require(parse_list(raw, vm.vmx) and len(raw.splitlines()) == 2, 'dedicated_guest_required')
+            require(recent_tools(log, 0) == 'handshake_seen', 'needs_tools_evidence')
+            panel.verify_config(vm)
+        guard()
+        # Verify a dedicated VMX-owned endpoint without sending any serial frame.
+        with panel.connect(self.policy, vm):
+            dpi = panel.bind(ctypes.windll.user32, 'SetThreadDpiAwarenessContext', ctypes.c_void_p, ctypes.c_void_p)
+            old = dpi(-4)
+            require(old, 'dpi_unavailable')
+            try:
+                desktop = Desktop(self.policy.binary('vmware'), vm.vmx.stem, guard)
+                try:
+                    if execute:
+                        desktop.shutdown()
+                    else:
+                        desktop.entry()
+                finally:
+                    desktop.close()
+            finally:
+                dpi(old)
+
+    def verify_shutdown(self, vm):
+        log = checked_path(str(vm.vmx.with_name('vmware.log')))
+        with log.open('rb') as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 524288))
+            data = f.read(524288).lower()
+        require(data.rfind(b'vmx exit') > data.rfind(b'guest has requested') > data.rfind(b'tools version') >= 0,
+                'shutdown_not_verified')
+        require(self.status(vm)['power'] == 'off', 'state_changed')
+
     def dispatch(self, vm, action, token):
         path = str(vm.vmx)
         if action in ('start', 'resume'):
@@ -159,6 +196,8 @@ class Workstation:
             return self.vmrun('start', path, 'gui', timeout=45)
         if action in ('shutdown', 'suspend'):
             return self.vmrun('stop' if action == 'shutdown' else 'suspend', path, 'soft', timeout=50)
+        if action == 'desktop_shutdown':
+            return self.desktop_shutdown(vm, execute=True)
         if action == 'checkpoint':
             return self.vmrun('snapshot', path, 'vmhand-' + token, timeout=90)
         if action == 'cancel_sysprep':

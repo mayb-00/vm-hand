@@ -9,8 +9,8 @@ from .workstation import Workstation, available_mib, recent_tools
 
 GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified'}
 BOOT = ('start', 'resume')
-PRE = {'start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
-POST = {'start': 'running', 'resume': 'running', 'shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+PRE = {'start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+POST = {'start': 'running', 'resume': 'running', 'shutdown': 'off', 'desktop_shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
 
 
 def readiness(action, status, target):
@@ -20,6 +20,8 @@ def readiness(action, status, target):
         return 'operator_review_required'
     if status['power'] != PRE[action]:
         return 'wrong_power_state'
+    if action == 'desktop_shutdown':
+        return 'check_interactive_desktop'
     if action in GUEST:
         return 'check_guest_panel' if action == 'cancel_sysprep' else 'check_job_session'
     if action in BOOT and status['host_available_mib'] < target.min_free_mib:
@@ -108,7 +110,7 @@ class Engine:
         if isinstance(status['snapshots'], int) and status['catalog'].get('count', status['snapshots']) != status['snapshots']:
             status['catalog'] = {'status': 'inconsistent'}
         status['actions'] = {action: readiness(action, status, target) for action in ACTIONS
-                             if action not in GUEST or target.pipe}
+                             if (action not in GUEST and action != 'desktop_shutdown') or target.pipe}
         return status
 
     def guest_panel(self, vm):
@@ -145,6 +147,8 @@ class Engine:
         if action == 'cancel_sysprep':
             observed = self.guest_panel(vm)
             require(observed['window'] == 'cancel-available' and observed['guest_permits_cancel'], 'guest_consent_required')
+        if action == 'desktop_shutdown':
+            self.backend.desktop_shutdown(target, execute=False)
         if action == 'file_trial':
             self.backend.file_trial(target, execute=False)
         expected = GUEST.get(action, POST[action])
@@ -224,7 +228,9 @@ class Engine:
                     append(out, dict(stage='dispatched'))
                     dispatched = True
                     self.backend.dispatch(target, action, request_id)
-                    self.backend.wait(target, POST[action], 45)
+                    self.backend.wait(target, POST[action], 60 if action == 'desktop_shutdown' else 45)
+                    if action == 'desktop_shutdown':
+                        self.backend.verify_shutdown(target)
                     if action == 'checkpoint':
                         require(sorted(self.check_catalog(target)) == sorted([*before, name]), 'snapshot_not_verified')
                     append(out, dict(stage='verified'))

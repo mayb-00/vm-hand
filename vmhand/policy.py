@@ -8,7 +8,7 @@ import tomllib
 
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
-ACTIONS = ('start', 'resume', 'shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial')
+ACTIONS = ('start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial')
 
 
 class Denied(Exception):
@@ -102,6 +102,6 @@ def load(path):
         if pipe is not None:
             require(isinstance(pipe, str) and re.fullmatch('[0-9a-f]{32}', pipe) and 'vmx' in hashes)
             require(all(t.pipe != pipe for t in targets.values()))
-        require(not {'cancel_sysprep', 'file_trial'}.intersection(acts) or pipe is not None)
+        require(not {'cancel_sysprep', 'file_trial', 'desktop_shutdown'}.intersection(acts) or pipe is not None)
         targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe)
     return Policy(root, hashes, state, targets, path, identity)
