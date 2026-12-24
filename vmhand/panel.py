@@ -81,7 +81,10 @@ def verify_config(target):
                 require(name not in seen and raw.strip().lower() == ('"' + expected[name] + '"').encode('ascii'),
                         'serial_mismatch')
                 seen.add(name)
-    require(seen == set(expected), 'serial_mismatch')
+    # Workstation may omit default server/startConnected entries. An explicit
+    # client is rejected above. Missing role is NOT proof: connect() verifies
+    # the server of the opened handle before writing even a ping.
+    require(set(expected) - seen <= {'serial0.pipe.endpoint'}, 'serial_mismatch')
 
 
 def bind(kernel, name, result, *args):

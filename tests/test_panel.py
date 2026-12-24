@@ -62,7 +62,12 @@ class Protocol(TestCase):
                     f'serial0.fileName = "{panel.PREFIX}{vm.pipe}"\n')
             vm.vmx.write_text(data)
             panel.verify_config(vm)
+            implicit = data.replace('serial0.pipe.endPoint = "server"\n', '')
+            vm.vmx.write_text(implicit)
+            panel.verify_config(vm)
             for bad in [data + data, data.replace('server', 'client'), data.replace('TRUE', 'FALSE'),
+                        implicit.replace('serial0.fileType', 'serial1.fileType'),
+                        implicit.replace('serial0.present', 'serial1.present'),
                         data.replace(vm.pipe, 'b' * 32), data.replace('serial0', 'serial1')]:
                 vm.vmx.write_text(bad)
                 with self.assertRaises(Denied):
