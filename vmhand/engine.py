@@ -3,13 +3,14 @@ import json
 import os
 import time
 
-from . import catalog
+from . import catalog, saved
 from .policy import ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
 GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified'}
-PRE = {'start': 'off', 'shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
-POST = {'start': 'running', 'shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+BOOT = ('start', 'resume')
+PRE = {'start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+POST = {'start': 'running', 'resume': 'running', 'shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
 
 
 def readiness(action, status, target):
@@ -21,7 +22,7 @@ def readiness(action, status, target):
         return 'wrong_power_state'
     if action in GUEST:
         return 'check_guest_panel' if action == 'cancel_sysprep' else 'check_job_session'
-    if action == 'start' and status['host_available_mib'] < target.min_free_mib:
+    if action in BOOT and status['host_available_mib'] < target.min_free_mib:
         return 'low_memory'
     if action == 'checkpoint':
         if not isinstance(status['snapshots'], int):
@@ -30,7 +31,7 @@ def readiness(action, status, target):
             return 'check_catalog'
     if action in ('shutdown', 'suspend') and status['tools'] != 'running':
         return 'authentication_required' if status['tools'] == 'authentication_required' else 'tools_not_ready'
-    if action == 'start' and not target.gui_start and status['snapshots'] == 'authentication_required':
+    if action in BOOT and not target.gui_start and status['snapshots'] == 'authentication_required':
         return 'check_authentication'
     return 'plan_first'
 
@@ -131,8 +132,12 @@ class Engine:
         status = self.inspect(vm)
         require(not status['held'], 'operator_review_required')
         require(status['power'] == PRE[action], 'wrong_power_state')
-        if action == 'start':
+        if action in BOOT:
             require(status['host_available_mib'] >= target.min_free_mib, 'low_memory')
+            if action == 'resume':
+                saved.freeze(target.vmx)
+            else:
+                saved.require_cold(target.vmx)
         if action == 'checkpoint':
             self.check_catalog(target)
         if action in ('shutdown', 'suspend'):
@@ -143,7 +148,7 @@ class Engine:
         if action == 'file_trial':
             self.backend.file_trial(target, execute=False)
         expected = GUEST.get(action, POST[action])
-        return dict(vm=vm, action=action, expect=expected, start_window_seconds=120 if action == 'start' else 0)
+        return dict(vm=vm, action=action, expect=expected, start_window_seconds=120 if action in BOOT else 0)
 
     def check_catalog(self, target):
         snapshots = self.backend.snapshots(target)
@@ -197,7 +202,9 @@ class Engine:
             with journal.open('x', encoding='ascii') as out:
                 append(out, dict(stage='reserved', action=action))
                 try:
-                    if action == 'start':
+                    if action in BOOT:
+                        if action == 'resume':
+                            snapshot = saved.freeze(target.vmx)
                         headroom(target.min_free_mib)
                     if action == 'checkpoint':
                         name = ('vmhand-' + request_id).encode()
@@ -205,8 +212,12 @@ class Engine:
                         require(name not in before, 'checkpoint_exists')
                     live = self.backend.status(self.policy.target(vm))
                     require(live['power'] == PRE[action], 'state_changed')
-                    if action == 'start':
+                    if action in BOOT:
                         require(live['host_available_mib'] >= target.min_free_mib, 'low_memory')
+                        if action == 'resume':
+                            require(saved.freeze(target.vmx) == snapshot, 'saved_state_changed')
+                        else:
+                            saved.require_cold(target.vmx)
                     if action in ('shutdown', 'suspend'):
                         require(self.backend.tools(target) == 'running', 'tools_not_ready')
                     self.policy.current()

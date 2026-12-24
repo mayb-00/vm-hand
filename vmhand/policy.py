@@ -8,7 +8,7 @@ import tomllib
 
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
-ACTIONS = ('start', 'shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial')
+ACTIONS = ('start', 'resume', 'shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial')
 
 
 class Denied(Exception):

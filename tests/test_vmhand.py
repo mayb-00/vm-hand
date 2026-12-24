@@ -61,7 +61,7 @@ class Fake:
         if action == 'checkpoint':
             self.snaps.append(('vmhand-' + token).encode())
         else:
-            self.power = {'start': 'running', 'shutdown': 'off', 'suspend': 'suspended'}[action]
+            self.power = {'start': 'running', 'resume': 'running', 'shutdown': 'off', 'suspend': 'suspended'}[action]
 
     def snapshots(self, target):
         return self.snaps.copy()
@@ -81,6 +81,47 @@ class Operations(TestCase):
 
     def apply(self, action='checkpoint', token='testcase01'):
         return self.engine.call('apply', vm='lab', action=action, request_id=token)
+
+    def saved_fixture(self):
+        self.fake.power = 'suspended'
+        self.path.write_text(self.path.read_text(encoding='utf8').replace('["start"', '["resume", "start"'), encoding='utf8')
+        self.policy = load(self.path)
+        self.engine = Engine(self.policy, self.fake)
+        vmx = self.policy.target('lab').vmx
+        vmx.write_bytes(b'checkpoint.vmState = "saved.vmss"\n')
+        for name in ('saved.vmss', 'saved.vmem'):
+            (vmx.parent/name).write_bytes(b'synthetic')
+        return vmx
+
+    def test_resume_not_start(self):
+        self.assertEqual(self.apply('resume')['reason'], 'not_allowed')
+        self.saved_fixture()
+        self.assertEqual(self.apply('start')['reason'], 'wrong_power_state')
+        with patch('vmhand.engine.headroom') as window:
+            self.assertTrue(self.apply('resume')['ok'])
+            window.assert_called_once_with(8192)
+        self.assertTrue(self.apply('resume')['prior'])
+        self.assertEqual(self.fake.calls, ['resume'])
+
+    def test_resume_changed_during_gate(self):
+        vmx = self.saved_fixture()
+        with patch('vmhand.engine.headroom', side_effect=lambda _: (vmx.parent/'saved.vmem').write_bytes(b'changed')):
+            response = self.apply('resume')
+        self.assertEqual(response['reason'], 'saved_state_changed')
+        self.assertEqual(response['stage'], 'blocked')
+        self.assertFalse(self.fake.calls)
+
+    def test_missing_ambiguous_and_foreign_save(self):
+        vmx = self.saved_fixture()
+        for contents in (b'other.vmss', b'../saved.vmss', b'', b'saved.vmss"\ncheckpoint.vmState="saved.vmss'):
+            vmx.write_bytes(b'checkpoint.vmState = "'+contents+b'"')
+            self.assertEqual(self.apply('resume')['reason'], 'invalid_saved_state')
+        vmx.write_bytes(b'checkpoint.vmState="saved.vmss"')
+        (vmx.parent/'extra.vmss').touch()
+        self.assertEqual(self.apply('resume')['reason'], 'invalid_saved_state')
+        self.fake.power = 'off'
+        self.assertEqual(self.apply('start')['reason'], 'saved_state_present')
+        self.assertFalse(self.fake.calls)
 
     def test_verified_checkpoint_duplicate_and_conflicting_intent(self):
         self.assertEqual(self.apply()['stage'], 'verified')
@@ -200,7 +241,7 @@ class Operations(TestCase):
             status = self.engine.probe('lab')
             self.assertEqual(status['catalog'], {'status': 'inconsistent'})
             self.assertEqual(status['actions'], {'start': 'plan_first', 'suspend': 'wrong_power_state',
-                                                'shutdown': 'wrong_power_state', 'checkpoint': 'check_catalog'})
+                                                'shutdown': 'wrong_power_state', 'checkpoint': 'check_catalog', 'resume': 'not_allowed'})
             self.assertEqual(self.apply()['reason'], 'check_catalog')
         self.assertFalse(self.fake.calls)
 

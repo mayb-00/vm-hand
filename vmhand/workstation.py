@@ -153,7 +153,7 @@ class Workstation:
 
     def dispatch(self, vm, action, token):
         path = str(vm.vmx)
-        if action == 'start':
+        if action in ('start', 'resume'):
             if vm.gui_start:
                 return run(self.policy.binary('vmware'), ['-x', path], 5, gui=True)
             return self.vmrun('start', path, 'gui', timeout=45)
