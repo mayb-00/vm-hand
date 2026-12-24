@@ -38,7 +38,10 @@ class Limits(unittest.TestCase):
 class Wire(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.dir = tempfile.TemporaryDirectory()
+        # Hosted Windows runners can redirect the profile temp tree via a
+        # junction. Use a fresh workspace-local fixture, never weaken the
+        # production worker's local/no-reparse checks.
+        cls.dir = tempfile.TemporaryDirectory(dir=Path.cwd())
         cls.addClassCleanup(cls.dir.cleanup)
         out = Path(cls.dir.name) / 'build'
         script = Path(__file__).resolve().parents[1] / 'guest/build.ps1'
@@ -60,6 +63,14 @@ class Wire(unittest.TestCase):
                 proc.stdin.close()
                 self.assertEqual(proc.wait(timeout=15), 0)
                 self.assertEqual(list(Path(self.dir.name).glob('vmhand-*.bin')), [])
+
+    def test_direct_binary_worker(self):
+        payload = bytes(range(256)) * 256
+        result = subprocess.run([self.exe, '--worker'], input=payload, stdout=subprocess.PIPE,
+                                env=dict(os.environ, TEMP=self.dir.name, TMP=self.dir.name), timeout=15)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(len(result.stdout), len(payload))
+        self.assertTrue(result.stdout == payload)
 
     def test_binary_boundaries(self):
         for size in (1, 383, 384, 385, 4096, 65536):
