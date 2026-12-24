@@ -218,6 +218,23 @@ class Operations(TestCase):
         self.assertEqual(advice['reason'], 'do_not_repeat')
         self.assertEqual(advice['receipt']['stage'], 'unconfirmed')
 
+    def test_journal_cannot_be_renamed_to_verify_another_id(self):
+        self.assertEqual(self.apply()['scope'], 'bound')
+        old, _ = self.engine.paths('lab', 'testcase01')
+        new, _ = self.engine.paths('lab', 'testcase02')
+        new.write_bytes(old.read_bytes())
+        self.assertEqual(self.apply(token='testcase02')['reason'], 'receipt_mismatch')
+        self.assertEqual(self.fake.calls, ['checkpoint'])
+
+    def test_legacy_journal_and_duplicate_stage(self):
+        path, _ = self.engine.paths('lab', 'testcase01')
+        path.write_bytes(b'{"action":"checkpoint","stage":"reserved"}\n{"stage":"dispatched"}\n')
+        self.assertEqual(self.engine.receipt('lab','testcase01')['scope'], 'legacy')
+        with path.open('ab') as out:
+            out.write(b'{"stage":"unconfirmed","stage":"verified"}\n')
+        self.assertEqual(self.apply()['reason'], 'invalid_receipt')
+        self.assertFalse(self.fake.calls)
+
     def test_only_allowlisted_aliases_actions_and_ids(self):
         for token in ['../notlocal', 'bad', 'testcase01\n', 'X' * 64, None, 3]:
             self.assertFalse(self.apply(token=token)['ok'])

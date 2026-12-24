@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.8 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 0.8.1 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 一次配置
 
@@ -21,6 +21,8 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 ```
 
 `init` 仅本地命令可用，核验 `vmware.exe` 和 `vmrun.exe` 的 Authenticode 发布者及文件哈希，新建配置与空回执目录，不覆盖已有文件。不会启动虚拟机。只读示例见 [examples/lab.toml](examples/lab.toml)。更新 Workstation 后先重新核实签名及摘要，保留已有回执目录，不要通过更换目录绕开未决操作。
+
+可选：在 Windows x64 上运行 `& $hand --config $cfg provider-check`，只用短时独立进程核验厂商库签名并连接本地 Workstation VIX 提供程序。不会打开或枚举虚拟机，不接受凭据，也不作为 MCP 工具。`local_host_only` 只证明能建立宿主连接，不等于解锁加密虚拟机、取得快照权限或登录来宾。
 
 ## 接入模型
 
@@ -79,6 +81,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 - `checkpoint` 只接受关机状态，快照名固定为 `vmhand-<request_id>`，核对完整名称集合净增一项。不会删除或回滚任何快照。
 - `cancel_sysprep` 是独立的[非视觉交互实验](docs/panel.md)。要求操作者指定的本地虚拟串口、来宾内可见且限时的会话、一次性许可及主机策略，默认不可用。
 - `request_id` 是单次意图的稳定标识：8–48 个小写字母、数字、连字符或下划线，以字母开头。网络异常或客户端超时后**不要换号重发**。不要在标识中放个人信息。
+- 新回执的 `scope=bound` 将别名、配置的 VMX 路径、动作和请求编号绑定，能发现误复制或误改名；旧回执标为 `scope=legacy`，不升级、不重放。摘要并非签名，不能代替目录访问控制，也不能识别在同一路径替换的虚拟机。
 - 只有 `stage=verified` 表示观测到了预期后态。`unconfirmed` 可能已经实际执行；`held=true` 阻止继续写入。详见 [故障与边界](docs/operations.md)。
 
 ## 验证范围

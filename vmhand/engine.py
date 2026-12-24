@@ -1,4 +1,5 @@
 """One-way operations with durable reservations outside the guest's rollback domain."""
+import hashlib
 import json
 import os
 import time
@@ -50,6 +51,17 @@ def headroom(floor, read=available_mib, now=time.monotonic, sleep=time.sleep):
         tick = now()
         require(0 < tick - last < 4, 'sampling_gap')
         last = tick
+
+
+def unique_fields(pairs):
+    record = dict(pairs)
+    require(len(record) == len(pairs), 'invalid_receipt')
+    return record
+
+
+def binding(target, request_id, action):
+    data = '\0'.join(('VH2', target.name, str(target.vmx), request_id, action))
+    return hashlib.sha256(data.encode()).hexdigest()
 
 
 def append(stream, row):
@@ -197,18 +209,30 @@ class Engine:
         require(journal.is_file(), 'no_receipt')
         checked_path(str(journal))
         require(journal.stat().st_size <= 4096, 'invalid_receipt')
-        raw = journal.read_bytes()
+        with journal.open('rb') as stream:
+            raw = stream.read(4097)
+        require(len(raw) <= 4096, 'invalid_receipt')
         rows = raw.splitlines()
         require(rows and raw.endswith(b'\n'), 'incomplete_receipt')
-        records = [json.loads(row) for row in rows]
-        require(all(isinstance(r, dict) and set(r) == ({'action', 'stage'} if i == 0 else {'stage'})
-                    for i, r in enumerate(records)), 'invalid_receipt')
+        require(len(rows) <= 3, 'invalid_receipt')
+        try:
+            records = [json.loads(row.decode('ascii'), object_pairs_hook=unique_fields) for row in rows]
+        except (ValueError, RecursionError):
+            raise Denied('invalid_receipt') from None
+        require(all(isinstance(r, dict) for r in records), 'invalid_receipt')
+        scoped = 'binding' in records[0]
+        first = {'action', 'stage', 'binding'} if scoped else {'action', 'stage'}
+        require(set(records[0]) == first and all(set(r) == {'stage'} for r in records[1:]), 'invalid_receipt')
         action = records[0]['action']
+        require(action in ACTIONS, 'invalid_receipt')
+        if scoped:
+            require(records[0]['binding'] == binding(self.policy.target(vm), request_id, action), 'receipt_mismatch')
         stages = [row['stage'] for row in records]
         require(action in ACTIONS and stages in (['reserved'], ['reserved', 'dispatched'],
                 ['reserved', 'dispatched', 'verified'], ['reserved', 'blocked'],
                 ['reserved', 'dispatched', 'unconfirmed']), 'invalid_receipt')
-        return dict(vm=vm, request_id=request_id, action=action, stage=stages[-1], held=hold.exists())
+        return dict(vm=vm, request_id=request_id, action=action, stage=stages[-1], held=hold.exists(),
+                    scope='bound' if scoped else 'legacy')
 
     def apply(self, vm, action, request_id):
         journal, hold = self.paths(vm, request_id)
@@ -229,7 +253,7 @@ class Engine:
         verified = False
         try:
             with journal.open('x', encoding='ascii') as out:
-                append(out, dict(stage='reserved', action=action))
+                append(out, dict(stage='reserved', action=action, binding=binding(target, request_id, action)))
                 try:
                     if action in BOOT:
                         if action == 'resume':

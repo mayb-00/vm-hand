@@ -21,11 +21,17 @@ def main():
             cmd.add_argument('--request-id')
         if name == 'wait':
             cmd.add_argument('--seconds', type=int, default=20)
+    commands.add_parser('provider-check', help='Check only local VIX host connectivity; no VM or guest access')
     init = commands.add_parser('init', help='Create a new read-only local policy for a signed installation')
     init.add_argument('--workstation', type=Path, required=True)
     init.add_argument('--vmx', type=Path, required=True)
     init.add_argument('--with-panel', action='store_true', help='Prepare a private COM1 pipe name; no VM changes')
     args = vars(parser.parse_args())
+    if args['tool'] == 'provider-check':
+        from .provider import diagnostic
+        result = diagnostic(args['config'])
+        print(json.dumps(result, separators=(',', ':')))
+        return 0 if result['ok'] else 1
     if args['tool'] == 'init':
         from .setup import create
         try:
