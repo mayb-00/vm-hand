@@ -1,0 +1,16 @@
+*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/pyproject.toml
+!/vmhand/
+!/vmhand/*.py
+!/tests/
+!/tests/*.py
+!/docs/
+!/docs/*.md
+!/examples/
+!/examples/lab.toml
+!/.github/
+!/.github/workflows/
+!/.github/workflows/ci.yml

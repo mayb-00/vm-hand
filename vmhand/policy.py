@@ -1,0 +1,101 @@
+"""Trusted operator input only. VM paths and executables never come from tool calls."""
+from dataclasses import dataclass
+from hashlib import file_digest
+import os
+from pathlib import Path
+import re
+import tomllib
+
+NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
+TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
+ACTIONS = ('start', 'shutdown', 'suspend', 'checkpoint')
+
+
+class Denied(Exception):
+    """Only fixed reason codes, never include native diagnostics."""
+
+
+def require(condition, code='invalid_policy'):
+    if not condition:
+        raise Denied(code)
+
+
+def checked_path(value, directory=False):
+    require(isinstance(value, str) and value and not value.startswith(('\\\\', '//')))
+    path = Path(value)
+    require(path.is_absolute() and '..' not in path.parts and ':' not in str(path)[len(path.drive):])
+    for item in (*reversed(path.parents), path):
+        info = item.lstat()
+        require(not item.is_symlink() and not getattr(info, 'st_file_attributes', 0) & 1024, 'redirected_path')
+    require(path.is_dir() if directory else path.is_file())
+    return path
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return file_digest(stream, 'sha256').hexdigest()
+
+
+@dataclass(frozen=True)
+class Target:
+    name: str
+    vmx: Path
+    actions: tuple[str, ...]
+    min_free_mib: int
+    gui_start: bool
+
+
+@dataclass(frozen=True)
+class Policy:
+    root: Path
+    hashes: dict[str, str]
+    state: Path
+    targets: dict[str, Target]
+    source: Path
+    fingerprint: str
+
+    def current(self):
+        require(digest(checked_path(str(self.source))) == self.fingerprint, 'policy_changed')
+
+    def binary(self, key):
+        require(key in ('vmrun', 'vmware'))
+        exe = checked_path(str(self.root / (key + '.exe')))
+        require(digest(exe) == self.hashes[key], 'binary_changed')
+        return exe
+
+    def target(self, name):
+        require(isinstance(name, str) and name in self.targets, 'unknown_vm')
+        target = self.targets[name]
+        checked_path(str(target.vmx))
+        return target
+
+
+def load(path):
+    path = checked_path(str(path))
+    require(path.stat().st_size <= 65536)
+    identity = digest(path)
+    raw = tomllib.loads(path.read_text(encoding='utf-8-sig'))
+    require(identity == digest(path), 'policy_changed')
+    require(set(raw) == {'workstation', 'hashes', 'state', 'vm'})
+    root = checked_path(raw['workstation'], True)
+    state = checked_path(raw['state'], True)
+    require(state != root and not state.is_relative_to(root))
+    hashes = raw['hashes']
+    require(isinstance(hashes, dict) and set(hashes) == {'vmrun', 'vmware'})
+    require(all(isinstance(h, str) and re.fullmatch('[0-9a-f]{64}', h) for h in hashes.values()))
+    require(isinstance(raw['vm'], dict) and 1 <= len(raw['vm']) <= 16)
+    targets = {}
+    for name, spec in raw['vm'].items():
+        require(NAME.fullmatch(name) and isinstance(spec, dict))
+        require(not re.fullmatch('con|prn|aux|nul|com[0-9]|lpt[0-9]', name))
+        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start'})
+        vmx = checked_path(spec['vmx'])
+        require(vmx.suffix.lower() == '.vmx' and vmx.parent != state and not state.is_relative_to(vmx.parent))
+        require(all(not os.path.samefile(vmx, t.vmx) and vmx.parent != t.vmx.parent for t in targets.values()))
+        acts = spec.get('actions', [])
+        require(isinstance(acts, list) and all(a in ACTIONS for a in acts) and len(set(acts)) == len(acts))
+        floor = spec.get('min_free_mib', 8192)
+        gui = spec.get('gui_start', False)
+        require(type(floor) is int and 1024 <= floor <= 1048576 and type(gui) is bool)
+        targets[name] = Target(name, vmx, tuple(acts), floor, gui)
+    return Policy(root, hashes, state, targets, path, identity)

@@ -1,0 +1,13 @@
+# Synthetic example. Copy OUTSIDE the checkout, then replace paths and both hashes.
+workstation = 'D:\Apps\Workstation'
+state = 'D:\LabControl\receipts'
+
+[hashes]
+vmrun = 'REPLACE_WITH_LOWERCASE_SHA256_OF_VMRUN_EXE'
+vmware = 'REPLACE_WITH_LOWERCASE_SHA256_OF_VMWARE_EXE'
+
+[vm.lab]
+vmx = 'D:\Labs\Disposable\Example.vmx'
+actions = []
+min_free_mib = 8192
+gui_start = false

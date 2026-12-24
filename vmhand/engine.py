@@ -1,0 +1,175 @@
+"""One-way operations with durable reservations outside the guest's rollback domain."""
+import json
+import os
+import time
+
+from .policy import ACTIONS, TOKEN, Denied, checked_path, require
+from .workstation import Workstation, available_mib, recent_tools
+
+PRE = {'start': 'off', 'shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off'}
+POST = {'start': 'running', 'shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off'}
+
+
+def headroom(floor, read=available_mib, now=time.monotonic, sleep=time.sleep):
+    start = last = now()
+    low = read()
+    while True:
+        require(low >= floor, 'low_memory')
+        if last - start >= 120:
+            return low
+        sleep(1)
+        low = min(low, read())
+        tick = now()
+        require(0 < tick - last < 4, 'sampling_gap')
+        last = tick
+
+
+def append(stream, row):
+    stream.write(json.dumps(row, separators=(',', ':')) + '\n')
+    stream.flush()
+    os.fsync(stream.fileno())
+
+
+class Engine:
+    def __init__(self, policy, backend=None):
+        self.policy = policy
+        self.backend = backend or Workstation(policy)
+
+    def call(self, tool, **args):
+        try:
+            require(tool in ('inventory', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt'), 'unknown_tool')
+            result = getattr(self, tool)(**args)
+            if tool == 'apply' and result['stage'] != 'verified':
+                return {'ok': False, 'reason': 'prior_not_verified', **result}
+            return {'ok': True, **result}
+        except Denied as error:
+            response = {'ok': False, 'reason': str(error)}
+            if tool == 'apply' and error.args[0] != 'request_conflict':
+                try:
+                    response.update(self.receipt(args['vm'], args['request_id']))
+                except Exception:
+                    pass
+            return response
+        except (TypeError, ValueError):
+            return {'ok': False, 'reason': 'invalid_input'}
+        except Exception:
+            return {'ok': False, 'reason': 'local_error'}
+
+    def inventory(self):
+        return {'targets': [{'vm': t.name, 'allowed': list(t.actions)} for t in self.policy.targets.values()]}
+
+    def inspect(self, vm):
+        target = self.policy.target(vm)
+        status = self.backend.status(target)
+        return dict(vm=vm, **status, allowed=list(target.actions), held=(self.policy.state / (vm + '.hold')).exists())
+
+    def probe(self, vm):
+        target = self.policy.target(vm)
+        status = self.inspect(vm)
+        for key, read in [('snapshots', lambda: len(self.backend.snapshots(target))),
+                          ('tools', lambda: self.backend.tools(target))]:
+            if key == 'tools' and status['power'] != 'running':
+                status[key] = 'not_running'
+                continue
+            try:
+                status[key] = read()
+            except Denied as e:
+                status[key] = str(e)
+        if status['power'] == 'running':
+            log = target.vmx.with_name('vmware.log')
+            status['log_hint'] = recent_tools(log, time.time() - 300)
+        return status
+
+    def wait(self, vm, goal, seconds=20):
+        require(goal in ('running', 'off', 'suspended') and type(seconds) is int and 1 <= seconds <= 90, 'invalid_wait')
+        return self.backend.wait(self.policy.target(vm), goal, seconds)
+
+    def plan(self, vm, action):
+        self.policy.current()
+        target = self.policy.target(vm)
+        require(action in ACTIONS, 'unsupported')
+        require(action in target.actions, 'not_allowed')
+        status = self.inspect(vm)
+        require(not status['held'], 'operator_review_required')
+        require(status['power'] == PRE[action], 'wrong_power_state')
+        if action == 'start':
+            require(status['host_available_mib'] >= target.min_free_mib, 'low_memory')
+        if action == 'checkpoint':
+            self.backend.snapshots(target)
+        if action in ('shutdown', 'suspend'):
+            require(self.backend.tools(target) == 'running', 'tools_not_ready')
+        return dict(vm=vm, action=action, expect=POST[action], start_window_seconds=120 if action == 'start' else 0)
+
+    def paths(self, vm, request_id):
+        self.policy.target(vm)
+        require(isinstance(request_id, str) and TOKEN.fullmatch(request_id), 'invalid_request_id')
+        state = checked_path(str(self.policy.state), True)
+        return state / (vm + '.' + request_id + '.jsonl'), state / (vm + '.hold')
+
+    def receipt(self, vm, request_id):
+        journal, hold = self.paths(vm, request_id)
+        require(journal.is_file(), 'no_receipt')
+        checked_path(str(journal))
+        require(journal.stat().st_size <= 4096, 'invalid_receipt')
+        raw = journal.read_bytes()
+        rows = raw.splitlines()
+        require(rows and raw.endswith(b'\n'), 'incomplete_receipt')
+        records = [json.loads(row) for row in rows]
+        require(all(isinstance(r, dict) and set(r) == ({'action', 'stage'} if i == 0 else {'stage'})
+                    for i, r in enumerate(records)), 'invalid_receipt')
+        action = records[0]['action']
+        stages = [row['stage'] for row in records]
+        require(action in ACTIONS and stages in (['reserved'], ['reserved', 'dispatched'],
+                ['reserved', 'dispatched', 'verified'], ['reserved', 'blocked'],
+                ['reserved', 'dispatched', 'unconfirmed']), 'invalid_receipt')
+        return dict(vm=vm, request_id=request_id, action=action, stage=stages[-1], held=hold.exists())
+
+    def apply(self, vm, action, request_id):
+        journal, hold = self.paths(vm, request_id)
+        if journal.exists():
+            row = self.receipt(vm, request_id)
+            require(row['action'] == action, 'request_conflict')
+            return dict(row, replayed=False, prior=True)
+        self.plan(vm, action)
+        target = self.policy.target(vm)
+        try:
+            lock = hold.open('x', encoding='ascii')
+        except FileExistsError:
+            raise Denied('operator_review_required') from None
+        with lock:
+            append(lock, dict(request_id=request_id))
+        # A crash anywhere below leaves a visible hold. Never expire it automatically.
+        dispatched = False
+        verified = False
+        try:
+            with journal.open('x', encoding='ascii') as out:
+                append(out, dict(stage='reserved', action=action))
+                try:
+                    if action == 'start':
+                        headroom(target.min_free_mib)
+                    if action == 'checkpoint':
+                        name = ('vmhand-' + request_id).encode()
+                        before = self.backend.snapshots(target)
+                        require(name not in before, 'checkpoint_exists')
+                    live = self.backend.status(self.policy.target(vm))
+                    require(live['power'] == PRE[action], 'state_changed')
+                    if action == 'start':
+                        require(live['host_available_mib'] >= target.min_free_mib, 'low_memory')
+                    if action in ('shutdown', 'suspend'):
+                        require(self.backend.tools(target) == 'running', 'tools_not_ready')
+                    self.policy.current()
+                    append(out, dict(stage='dispatched'))
+                    dispatched = True
+                    self.backend.dispatch(target, action, request_id)
+                    self.backend.wait(target, POST[action], 45)
+                    if action == 'checkpoint':
+                        require(sorted(self.backend.snapshots(target)) == sorted([*before, name]), 'snapshot_not_verified')
+                    append(out, dict(stage='verified'))
+                    verified = True
+                except Exception:
+                    append(out, dict(stage='unconfirmed' if dispatched else 'blocked'))
+                    raise
+        finally:
+            if verified or not dispatched:
+                hold.unlink()
+        return self.receipt(vm, request_id)

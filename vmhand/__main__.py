@@ -1,0 +1,48 @@
+import argparse
+import json
+from pathlib import Path
+
+from .engine import Engine
+from .policy import load
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='vm-hand', allow_abbrev=False)
+    parser.add_argument('--config', type=Path, required=True)
+    commands = parser.add_subparsers(dest='tool', required=True)
+    for name, fields in {'serve': (), 'inventory': (), 'inspect': ('vm',), 'probe': ('vm',),
+                         'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
+                         'receipt': ('vm', 'request_id'), 'wait': ('vm', 'goal')}.items():
+        cmd = commands.add_parser(name)
+        for field in fields:
+            cmd.add_argument(field)
+        if name == 'wait':
+            cmd.add_argument('--seconds', type=int, default=20)
+    init = commands.add_parser('init', help='Create a new read-only local policy for a signed installation')
+    init.add_argument('--workstation', type=Path, required=True)
+    init.add_argument('--vmx', type=Path, required=True)
+    args = vars(parser.parse_args())
+    if args['tool'] == 'init':
+        from .setup import create
+        try:
+            create(args['config'], args['workstation'], args['vmx'])
+        except Exception:
+            parser.error('Policy not initialized. Check vendor signatures and use fresh, separate local paths.')
+        print('{"ok":true,"vm":"lab","read_only":true}')
+        return 0
+    try:
+        engine = Engine(load(args.pop('config')))
+    except Exception:
+        parser.error('Cannot load local policy. Verify paths and permissions.')
+    tool = args.pop('tool')
+    if tool == 'serve':
+        from .server import server
+        server(engine).run(transport='stdio')
+        return 0
+    result = engine.call(tool, **args)
+    print(json.dumps(result, separators=(',', ':')))
+    return 0 if result['ok'] else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

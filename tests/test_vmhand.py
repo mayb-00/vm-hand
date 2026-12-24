@@ -1,0 +1,296 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+from unittest import TestCase
+from unittest.mock import patch
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from vmhand.engine import Engine, headroom
+from vmhand.setup import create
+from vmhand.policy import Denied, load, digest
+from vmhand.workstation import Workstation, parse_list, parse_snapshots, recent_tools
+
+
+@contextmanager
+def fixture(allowed=True):
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        for name in ('runtime', 'state', 'target'):
+            (root / name).mkdir()
+        exe = root / 'runtime/vmrun.exe'
+        exe.write_bytes(b'synthetic-not-executable')
+        (root / 'runtime/vmware.exe').write_bytes(exe.read_bytes())
+        (root / 'target/demo.vmx').touch()
+        cfg = root / 'policy.toml'
+        acts = ['start', 'shutdown', 'checkpoint', 'suspend'] if allowed else []
+        cfg.write_text(f'''workstation = "{root.as_posix()}/runtime"
+state = "{root.as_posix()}/state"
+[hashes]
+vmrun = "{digest(exe)}"
+vmware = "{digest(exe)}"
+[vm.lab]
+vmx = "{root.as_posix()}/target/demo.vmx"
+actions = {json.dumps(acts)}
+''', encoding='utf8')
+        yield cfg
+
+
+class Fake:
+    def __init__(self):
+        self.power = 'off'
+        self.calls = []
+        self.snaps = [b'private-name']
+        self.memory = 9000
+
+    def status(self, target):
+        return dict(power=self.power, host_available_mib=self.memory)
+
+    def tools(self, target):
+        return 'running'
+
+    def dispatch(self, target, action, token):
+        self.calls.append(action)
+        if action == 'checkpoint':
+            self.snaps.append(('vmhand-' + token).encode())
+        else:
+            self.power = {'start': 'running', 'shutdown': 'off', 'suspend': 'suspended'}[action]
+
+    def snapshots(self, target):
+        return self.snaps.copy()
+
+    def wait(self, target, goal, seconds):
+        if goal != self.power:
+            raise Denied('state_not_observed')
+        return self.status(target)
+
+
+class Operations(TestCase):
+    def setUp(self):
+        self.path = self.enterContext(fixture())
+        self.policy = load(self.path)
+        self.fake = Fake()
+        self.engine = Engine(self.policy, self.fake)
+
+    def apply(self, action='checkpoint', token='testcase01'):
+        return self.engine.call('apply', vm='lab', action=action, request_id=token)
+
+    def test_verified_checkpoint_duplicate_and_conflicting_intent(self):
+        self.assertEqual(self.apply()['stage'], 'verified')
+        self.assertTrue(self.apply()['prior'])
+        self.assertEqual(self.apply('start')['reason'], 'request_conflict')
+        self.assertEqual(self.fake.calls, ['checkpoint'])
+        self.assertNotIn('private-name', json.dumps(self.engine.probe('lab')))
+
+    def test_only_allowlisted_aliases_actions_and_ids(self):
+        for token in ['../notlocal', 'bad', 'testcase01\n', 'X' * 64, None, 3]:
+            self.assertFalse(self.apply(token=token)['ok'])
+        for action in ['delete', 'reset', 'hard', 'poweroff', 'unknown', 'start --shell']:
+            self.assertFalse(self.apply(action)['ok'])
+        self.assertEqual(self.engine.call('inspect', vm='../../path')['reason'], 'unknown_vm')
+        self.assertEqual(self.fake.calls, [])
+
+    def test_operator_bootstrap_exclusive_and_read_only(self):
+        out = self.path.with_name('new.toml')
+        with patch('vmhand.setup.verify_publisher') as verify:
+            create(out, self.policy.root, self.policy.target('lab').vmx)
+            self.assertEqual(verify.call_count, 2)
+            self.assertEqual(load(out).target('lab').actions, ())
+            original = out.read_bytes()
+            with self.assertRaises(Denied):
+                create(out, self.policy.root, self.policy.target('lab').vmx)
+            self.assertEqual(out.read_bytes(), original)
+
+    def test_operator_bootstrap_refuses_unknown_publisher(self):
+        out = self.path.with_name('new.toml')
+        with patch('vmhand.setup.verify_publisher', side_effect=Denied('publisher_not_verified')):
+            with self.assertRaises(Denied):
+                create(out, self.policy.root, self.policy.target('lab').vmx)
+        self.assertFalse(out.exists())
+
+    def test_new_config_read_only(self):
+        with fixture(False) as cfg:
+            e = Engine(load(cfg), self.fake)
+            self.assertEqual(e.call('plan', vm='lab', action='start')['reason'], 'not_allowed')
+            self.assertEqual(e.call('apply', vm='lab', action='start', request_id='testcase01')['reason'], 'not_allowed')
+
+    def test_timeout_holds_even_after_reload(self):
+        with patch.object(self.fake, 'wait', side_effect=Denied('native_timeout')):
+            self.assertEqual(self.apply()['reason'], 'native_timeout')
+        self.engine = Engine(load(self.path), self.fake)
+        self.assertTrue(self.apply()['held'])
+        self.assertEqual(self.apply()['stage'], 'unconfirmed')
+        self.assertEqual(self.apply(token='testcase02')['reason'], 'operator_review_required')
+        self.assertEqual(self.fake.calls, ['checkpoint'])
+
+    def test_native_output_never_leaks(self):
+        with patch.object(self.fake, 'dispatch', side_effect=OSError('private-data')):
+            self.assertEqual(self.apply(), {'ok': False, 'reason': 'local_error'})
+        for f in self.policy.state.iterdir():
+            self.assertNotIn('private-data', f.read_text())
+
+    def test_block_duplicate_checkpoint_before_dispatch(self):
+        self.fake.snaps.append(b'vmhand-testcase01')
+        self.assertEqual(self.apply()['reason'], 'checkpoint_exists')
+        self.assertEqual(self.apply()['stage'], 'blocked')
+        self.assertFalse(self.engine.inspect('lab')['held'])
+        self.assertEqual(self.fake.calls, [])
+
+    def test_concurrent_producers(self):
+        ready, resume = threading.Event(), threading.Event()
+        original = self.fake.dispatch
+
+        def dispatch(*args):
+            ready.set()
+            self.assertTrue(resume.wait(5))
+            original(*args)
+
+        with patch.object(self.fake, 'dispatch', side_effect=dispatch), ThreadPoolExecutor(2) as pool:
+            task = pool.submit(self.apply)
+            try:
+                self.assertTrue(ready.wait(4))
+                self.assertEqual(self.apply()['stage'], 'dispatched')
+                self.assertEqual(self.apply(token='testcase02')['reason'], 'operator_review_required')
+            finally:
+                resume.set()
+            self.assertEqual(task.result()['stage'], 'verified')
+        self.assertEqual(self.fake.calls, ['checkpoint'])
+
+    def test_power_and_wrong_state(self):
+        self.assertEqual(self.apply('shutdown')['reason'], 'wrong_power_state')
+        with patch('vmhand.engine.headroom'):
+            self.assertEqual(self.apply('start')['stage'], 'verified')
+        self.assertEqual(self.apply('shutdown', 'testcase02')['stage'], 'verified')
+        self.fake.power = 'running'
+        self.assertEqual(self.apply('suspend', 'testcase03')['stage'], 'verified')
+        self.assertEqual(self.apply('start', 'testcase04')['reason'], 'wrong_power_state')
+
+    def test_mem_change_and_state_change_before_start(self):
+        self.fake.memory = 8191
+        self.assertEqual(self.apply('start')['reason'], 'low_memory')
+        self.fake.memory = 8192
+        with patch('vmhand.engine.headroom', side_effect=lambda m: setattr(self.fake, 'power', 'running')):
+            self.assertEqual(self.apply('start')['reason'], 'state_changed')
+        self.assertFalse(self.fake.calls)
+
+    def test_revoke_policy_during_headroom(self):
+        with patch('vmhand.engine.headroom', side_effect=lambda floor: self.path.write_text('# revoked')):
+            result = self.apply('start')
+        self.assertEqual(result['reason'], 'policy_changed')
+        self.assertEqual(result['stage'], 'blocked')
+        self.assertFalse(result['held'])
+        self.assertFalse(self.apply('start')['ok'])
+        self.assertFalse(self.fake.calls)
+
+    def test_encrypted_snapshot_is_not_zero(self):
+        with patch.object(self.fake, 'snapshots', side_effect=Denied('authentication_required')):
+            self.assertEqual(self.engine.probe('lab')['snapshots'], 'authentication_required')
+            self.assertEqual(self.apply()['reason'], 'authentication_required')
+        self.assertFalse(self.fake.calls)
+
+    def test_tools_drop_before_shutdown(self):
+        self.fake.power = 'running'
+        with patch.object(self.fake, 'tools', side_effect=['running', 'unknown']):
+            self.assertEqual(self.apply('shutdown')['reason'], 'tools_not_ready')
+        self.assertFalse(self.fake.calls)
+
+    def test_snapshot_requires_exact_set_on_readback(self):
+        with patch.object(self.fake, 'snapshots', side_effect=[[], [], [b'vmhand-testcase01', b'other']]):
+            result = self.apply()
+        self.assertEqual(result['reason'], 'snapshot_not_verified')
+        self.assertEqual(result['stage'], 'unconfirmed')
+        self.assertTrue(result['held'])
+        self.assertFalse(self.apply()['ok'])
+
+    def test_changed_vendor_binary_stops_execution(self):
+        self.policy.binary('vmrun').write_bytes(b'changed')
+        with self.assertRaisesRegex(Denied, 'binary_changed'):
+            self.policy.binary('vmrun')
+
+    def test_native_command_shapes(self):
+        client = Workstation(self.policy)
+        vm = self.policy.target('lab')
+        with patch('vmhand.workstation.run', return_value=b'') as call:
+            client.dispatch(vm, 'shutdown', 'testcase01')
+            self.assertEqual(call.call_args.args[1], ['-T', 'ws', 'stop', str(vm.vmx), 'soft'])
+            client.dispatch(vm, 'suspend', 'testcase02')
+            self.assertEqual(call.call_args.args[1][-1], 'soft')
+            client.dispatch(vm, 'start', 'testcase03')
+            self.assertEqual(call.call_args.args[1][-1], 'gui')
+            client.dispatch(vm, 'checkpoint', 'testcase04')
+            self.assertEqual(call.call_args.args[1][-1], 'vmhand-testcase04')
+
+    def test_uncertain_state_is_not_off(self):
+        backend = Workstation(self.policy)
+        vm = self.policy.target('lab')
+        with patch.object(backend, 'vmrun', return_value=b'Total running VMs: 0\n'), patch('vmhand.workstation.available_mib', return_value=9999):
+            self.assertEqual(backend.status(vm)['power'], 'off')
+            (vm.vmx.parent / 'disk.vmdk.lck').mkdir()
+            self.assertEqual(backend.status(vm)['power'], 'unknown')
+
+    def test_truncation_or_extra_record_is_not_a_success(self):
+        self.apply()
+        journal, _ = self.engine.paths('lab', 'testcase01')
+        journal.write_bytes(journal.read_bytes()[:-1])
+        self.assertEqual(self.apply()['reason'], 'incomplete_receipt')
+        self.assertEqual(self.fake.calls, ['checkpoint'])
+
+
+class Evidence(TestCase):
+    def test_parse_native_lists(self):
+        vm = Path.cwd() / 'test vm.vmx'
+        self.assertTrue(parse_list(f'Total running VMs: 1\r\n{vm}\r\n'.encode(), vm))
+        self.assertFalse(parse_list(b'Total running VMs: 0\n', vm))
+        for raw in [b'', b'Total running VMs: 1\n', b'wrong header\n', b'\xff']:
+            with self.assertRaises(Denied):
+                parse_list(raw, vm)
+        self.assertEqual(parse_snapshots(b'Total snapshots: 2\r\nA\r\nB\r\n'), [b'A', b'B'])
+        with self.assertRaises(Denied):
+            parse_snapshots(b'Total snapshots: 1\n')
+
+    def test_tools_version_is_not_login(self):
+        app, ver = b'TOOLS: appname toolbox\n', b'Tools Version 13354\n'
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'service.log'
+            for raw in [ver, ver + app, app + ver + b'heartbeat timeout', app + ver + b'powering off']:
+                log.write_bytes(raw)
+                self.assertEqual(recent_tools(log, 0), 'unknown')
+            log.write_bytes(app + ver)
+            self.assertEqual(recent_tools(log, 0), 'handshake_seen')
+            self.assertEqual(recent_tools(log, log.stat().st_mtime + 1), 'unknown')
+
+    def test_headroom(self):
+        self.assertEqual(headroom(8192, lambda: 8192, iter(range(121)).__next__, lambda _: None), 8192)
+        with self.assertRaisesRegex(Denied, 'sampling_gap'):
+            headroom(8192, lambda: 9000, iter([0, 4]).__next__, lambda _: None)
+        with self.assertRaisesRegex(Denied, 'low_memory'):
+            headroom(8192, iter([8300, 8191]).__next__, iter(range(3)).__next__, lambda _: None)
+
+
+class Transport(TestCase):
+    def test_stdio_protocol_and_cli(self):
+        async def check(cfg, actions):
+            args = ['-m', 'vmhand', '--config', str(cfg)]
+            params = StdioServerParameters(command=sys.executable, args=[*args, 'serve'])
+            async with stdio_client(params) as streams, ClientSession(*streams) as session:
+                await session.initialize()
+                tools = (await session.list_tools()).tools
+                self.assertEqual({t.name for t in tools}, {'inventory','inspect','probe','wait','plan','receipt'} | ({'apply'} if actions else set()))
+                result = await session.call_tool('inventory', {})
+                self.assertFalse(result.isError)
+                cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)
+                self.assertEqual(result.structuredContent, json.loads(cli.stdout))
+                self.assertNotIn(str(cfg.parent), result.content[0].text)
+                answer = await session.call_tool('inspect', {'vm': 'missing'})
+                self.assertEqual(answer.structuredContent['reason'], 'unknown_vm')
+
+        for mode in (True, False):
+            with fixture(mode) as cfg:
+                asyncio.run(asyncio.wait_for(check(cfg, mode), timeout=35))

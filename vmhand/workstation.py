@@ -1,0 +1,152 @@
+"""Allowlisted Workstation commands. No shell, password arguments or raw output to callers."""
+import ctypes
+import os
+from pathlib import Path
+import re
+import subprocess
+import threading
+import time
+
+from .policy import Denied, require
+
+MAX_OUTPUT = 262144
+
+
+def available_mib():
+    if os.name != 'nt':
+        raise Denied('windows_required')
+
+    class Memory(ctypes.Structure):
+        _fields_ = [('length', ctypes.c_uint32), ('load', ctypes.c_uint32),
+                    ('available_fields', ctypes.c_uint64 * 7)]
+
+    memory = Memory()
+    memory.length = ctypes.sizeof(memory)
+    require(ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)), 'memory_unavailable')
+    return memory.available_fields[1] >> 20
+
+
+def parse_list(raw, vmx):
+    # Fail closed on encoding ambiguity rather than mistake a running VM for an idle one.
+    try:
+        lines = raw.decode('utf-8-sig').splitlines()
+    except UnicodeError:
+        raise Denied('unrecognized_list') from None
+    require(lines and lines[0] == f'Total running VMs: {len(lines) - 1}', 'unrecognized_list')
+    paths = [Path(line) for line in lines[1:]]
+    require(all(p.is_absolute() and p.suffix.lower() == '.vmx' for p in paths), 'unrecognized_list')
+    require(len(paths) == len(set(paths)), 'unrecognized_list')
+    return vmx in paths
+
+
+def parse_snapshots(raw):
+    lines = raw.splitlines()
+    require(lines and lines[0] == f'Total snapshots: {len(lines) - 1}'.encode(), 'unrecognized_snapshots')
+    require(all(lines[1:]), 'unrecognized_snapshots')
+    return lines[1:]
+
+
+def recent_tools(log, boot):
+    # A version in the VMX cache precedes the actual Tools handshake on some builds.
+    if not log.is_file() or log.is_symlink() or log.stat().st_mtime < boot:
+        return 'unknown'
+    with log.open('rb') as stream:
+        stream.seek(max(0, os.fstat(stream.fileno()).st_size - 524288))
+        lines = stream.read(524288).lower().splitlines()
+    app = observed = False
+    for line in lines:
+        if any(token in line for token in (b'heartbeat timeout', b'vmx exit', b'powering off', b'guest has requested')):
+            app = observed = False
+        elif b'tools: appname' in line and b'toolbox' in line and b'toolbox-dnd' not in line:
+            app = True
+        elif app and re.search(rb'tools version[^\n]{0,100}\b[1-9][0-9]{3,5}\b', line):
+            observed = True
+    return 'handshake_seen' if observed else 'unknown'
+
+
+def run(exe, args, timeout, gui=False):
+    require(os.name == 'nt', 'windows_required')
+    process = subprocess.Popen([str(exe), *args], cwd=exe.parent, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL if gui else subprocess.PIPE,
+                               stderr=subprocess.STDOUT, shell=False, close_fds=True,
+                               creationflags=0 if gui else subprocess.CREATE_NO_WINDOW)
+    if gui:
+        # The actual GUI can stay alive after successful launch. Never terminate it.
+        try:
+            require(process.wait(timeout=3) == 0, 'launcher_failed')
+        except subprocess.TimeoutExpired:
+            threading.Thread(target=process.wait, daemon=True).start()
+        return b''
+    data = bytearray()
+
+    def drain():
+        with process.stdout as pipe:
+            while chunk := pipe.read(16384):
+                if len(data) <= MAX_OUTPUT:
+                    data.extend(chunk)
+
+    reader = threading.Thread(target=drain, daemon=True)
+    reader.start()
+    try:
+        code = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # Do not kill a running operation or retry it after losing the control channel.
+        threading.Thread(target=process.wait, daemon=True).start()
+        raise Denied('native_timeout') from None
+    reader.join(timeout=2)
+    require(not reader.is_alive() and len(data) <= MAX_OUTPUT, 'output_incomplete')
+    if code:
+        if b'password' in data.lower() or b'encrypted' in data.lower():
+            raise Denied('authentication_required')
+        raise Denied('native_failed')
+    return bytes(data)
+
+
+class Workstation:
+    def __init__(self, policy):
+        self.policy = policy
+
+    def vmrun(self, *args, timeout=10):
+        return run(self.policy.binary('vmrun'), ['-T', 'ws', *args], timeout)
+
+    def status(self, vm):
+        running = parse_list(self.vmrun('list'), vm.vmx)
+        folder = vm.vmx.parent
+        disks = any(folder.glob('*.vmdk.lck'))
+        saved = any(folder.glob('*.vmss'))
+        state = 'unknown'
+        if running and disks and not saved:
+            state = 'running'
+        elif not running and not disks:
+            state = 'suspended' if saved else 'off'
+        return {'power': state, 'disk_lock': disks, 'host_available_mib': available_mib()}
+
+    def snapshots(self, vm):
+        return parse_snapshots(self.vmrun('listSnapshots', str(vm.vmx)))
+
+    def tools(self, vm):
+        raw = self.vmrun('checkToolsState', str(vm.vmx)).strip().lower()
+        return {b'running': 'running', b'installed': 'installed', b'not installed': 'absent',
+                b'unknown': 'unknown'}.get(raw, 'unknown')
+
+    def dispatch(self, vm, action, token):
+        path = str(vm.vmx)
+        if action == 'start':
+            if vm.gui_start:
+                return run(self.policy.binary('vmware'), ['-x', path], 5, gui=True)
+            return self.vmrun('start', path, 'gui', timeout=45)
+        if action in ('shutdown', 'suspend'):
+            return self.vmrun('stop' if action == 'shutdown' else 'suspend', path, 'soft', timeout=50)
+        if action == 'checkpoint':
+            return self.vmrun('snapshot', path, 'vmhand-' + token, timeout=90)
+        raise Denied('unsupported')
+
+    def wait(self, vm, goal, seconds):
+        deadline = time.monotonic() + seconds
+        while True:
+            state = self.status(vm)
+            if state['power'] == goal:
+                return state
+            if time.monotonic() >= deadline:
+                raise Denied('state_not_observed')
+            time.sleep(1)

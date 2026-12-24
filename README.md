@@ -1,0 +1,78 @@
+# VM Hand · 虚拟机交互接口
+
+给大模型使用的本机 VMware Workstation 接口。把 **“哪个虚拟机、现在能做什么、上一次做完了吗”** 变成结构化工具调用，不需要把宿主机命令行、密码或虚拟机目录交给模型。
+
+独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
+
+> 0.1 是控制面原型。默认只读。对加密虚拟机，能列出实例不代表能读取快照或登录来宾。不会把认证失败解释为没有快照，也不会在失败时自动强制断电。
+
+## 一次配置
+
+以下为 PowerShell 示例，使用普通用户。先将仓库放到可信本地目录，将路径换成自己的。配置和回执放在只有操作者可写、独立于虚拟机及其快照的目录。不要在共享目录或来宾可写的位置运行。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+$hand = (Resolve-Path .\.venv\Scripts\vm-hand.exe).Path
+$cfg = 'D:\LabControl\policy.toml'
+New-Item -ItemType Directory -Path 'D:\LabControl'
+& $hand --config $cfg init --workstation 'D:\Apps\Workstation' --vmx 'D:\Labs\Disposable\Example.vmx'
+& $hand --config $cfg probe lab
+```
+
+`init` 仅本地命令可用，核验 `vmware.exe` 和 `vmrun.exe` 的 Authenticode 发布者及文件哈希，新建配置与空回执目录，不覆盖已有文件。不会启动虚拟机。只读示例见 [examples/lab.toml](examples/lab.toml)。更新 Workstation 后先重新核实签名及摘要，保留已有回执目录，不要通过更换目录绕开未决操作。
+
+## 接入模型
+
+在支持本地 MCP stdio 的客户端添加以下服务。不同客户端外层配置名可能不同，均使用绝对路径。不要填写密码、令牌或真实账号。
+
+```json
+{
+  "mcpServers": {
+    "vm-hand": {
+      "command": "D:/vm-hand/.venv/Scripts/vm-hand.exe",
+      "args": ["--config", "D:/LabControl/policy.toml", "serve"]
+    }
+  }
+}
+```
+
+可以先对模型说：**“检查 lab 是否正在运行，说明哪些操作受限，不要启动它。”**
+
+| 工具 | 输入 | 结果 |
+|---|---|---|
+| `inventory` | 无 | 只列操作者授权的别名和动作，不扫描宿主机目录 |
+| `inspect` | `vm` | 电源、磁盘锁、宿主可用内存、人工复核标记 |
+| `probe` | `vm` | 加查快照数量、Tools 访问能力、有限日志提示 |
+| `wait` | `vm, goal, seconds` | 轮询 `running`、`off` 或 `suspended`，不发送电源动作 |
+| `plan` | `vm, action` | 读当前条件，确认动作是否允许，不保留执行权 |
+| `receipt` | `vm, request_id` | 查之前的动作及阶段，断连后先用这个 |
+| `apply` | `vm, action, request_id` | 只在策略允许至少一种动作时注册；每个请求最多派发一次 |
+
+例如 `probe` 返回 `power=off, snapshots=authentication_required, tools=not_running`，表示关机、无权读取快照、未运行，因此不能推断没有快照。`log_hint=handshake_seen` 仅代表日志内出现过连接序列，不证明用户登录、当前响应或应用就绪。
+
+## 明确授权后才执行
+
+仅适用于可丢弃、无其他人在用的实验虚拟机。操作者在本地 TOML 的相应 `[vm.lab]` 下设置动作白名单，例如 `actions = ["start", "shutdown"]`，然后重启 MCP 服务。授权是持续的，不是逐次弹窗确认。**先验证关机路径，再允许无人值守启动。** `gui_start = true` 在启动时改用 Workstation 主程序的 `-x`，可能将窗口带到前台；不能保证消除口令提示，无法替代加密认证。其他操作仍使用 `vmrun`。
+
+```powershell
+& $hand --config $cfg plan lab start
+& $hand --config $cfg apply lab start boot-demo-0001
+& $hand --config $cfg receipt lab boot-demo-0001
+```
+
+- `start` 只接受关机状态。检查至少 120 秒可用内存，每个样本都要达到该机门槛，默认 8192 MiB。建议客户端超时至少 300 秒。
+- `shutdown`、`suspend` 只接受运行中、Tools 报告可用的实例，限定 `soft`。挂起后当前版本不自动恢复。
+- `checkpoint` 只接受关机状态，快照名固定为 `vmhand-<request_id>`，核对完整名称集合净增一项。不会删除或回滚任何快照。
+- `request_id` 是单次意图的稳定标识：8–48 个小写字母、数字、连字符或下划线，以字母开头。网络异常或客户端超时后**不要换号重发**。不要在标识中放个人信息。
+- 只有 `stage=verified` 表示观测到了预期后态。`unconfirmed` 可能已经实际执行；`held=true` 阻止继续写入。详见 [故障与边界](docs/operations.md)。
+
+## 验证范围
+
+使用官方 MCP 客户端进行独立进程协议测试，合成后端覆盖并发、故障、策略撤销和快照集合变化。Windows Workstation 26H2 已进行本机只读探查。写操作的自动测试使用合成后端；不把独立控制原型的测试算成本包验收。CI 不需要 VMware，不启动真实来宾。
+
+```powershell
+.\.venv\Scripts\python.exe -I -m unittest discover -s tests -v
+```
+
+当前没有任意 Shell、来宾登录、文件传输、截图、自动输入密码或快照回退接口。后续工作和已有工具比较见 [设计记录](docs/design.md)。
