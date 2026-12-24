@@ -8,7 +8,7 @@ import tomllib
 
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
-ACTIONS = ('start', 'shutdown', 'suspend', 'checkpoint')
+ACTIONS = ('start', 'shutdown', 'suspend', 'checkpoint', 'cancel_sysprep')
 
 
 class Denied(Exception):
@@ -43,6 +43,7 @@ class Target:
     actions: tuple[str, ...]
     min_free_mib: int
     gui_start: bool
+    pipe: str | None = None
 
 
 @dataclass(frozen=True)
@@ -81,14 +82,14 @@ def load(path):
     state = checked_path(raw['state'], True)
     require(state != root and not state.is_relative_to(root))
     hashes = raw['hashes']
-    require(isinstance(hashes, dict) and set(hashes) == {'vmrun', 'vmware'})
+    require(isinstance(hashes, dict) and set(hashes) in ({'vmrun', 'vmware'}, {'vmrun', 'vmware', 'vmx'}))
     require(all(isinstance(h, str) and re.fullmatch('[0-9a-f]{64}', h) for h in hashes.values()))
     require(isinstance(raw['vm'], dict) and 1 <= len(raw['vm']) <= 16)
     targets = {}
     for name, spec in raw['vm'].items():
         require(NAME.fullmatch(name) and isinstance(spec, dict))
         require(not re.fullmatch('con|prn|aux|nul|com[0-9]|lpt[0-9]', name))
-        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start'})
+        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start', 'pipe'})
         vmx = checked_path(spec['vmx'])
         require(vmx.suffix.lower() == '.vmx' and vmx.parent != state and not state.is_relative_to(vmx.parent))
         require(all(not os.path.samefile(vmx, t.vmx) and vmx.parent != t.vmx.parent for t in targets.values()))
@@ -97,5 +98,10 @@ def load(path):
         floor = spec.get('min_free_mib', 8192)
         gui = spec.get('gui_start', False)
         require(type(floor) is int and 1024 <= floor <= 1048576 and type(gui) is bool)
-        targets[name] = Target(name, vmx, tuple(acts), floor, gui)
+        pipe = spec.get('pipe')
+        if pipe is not None:
+            require(isinstance(pipe, str) and re.fullmatch('[0-9a-f]{32}', pipe) and 'vmx' in hashes)
+            require(all(t.pipe != pipe for t in targets.values()))
+        require('cancel_sysprep' not in acts or pipe is not None)
+        targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe)
     return Policy(root, hashes, state, targets, path, identity)

@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.1 是控制面原型。默认只读。对加密虚拟机，能列出实例不代表能读取快照或登录来宾。不会把认证失败解释为没有快照，也不会在失败时自动强制断电。
+> 0.2 是实验预览版。默认只读。对加密虚拟机，能列出实例不代表能读取快照或登录来宾。不会把认证失败解释为没有快照，也不会在失败时自动强制断电。
 
 ## 一次配置
 
@@ -48,6 +48,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `plan` | `vm, action` | 读当前条件，确认动作是否允许，不保留执行权 |
 | `receipt` | `vm, request_id` | 查之前的动作及阶段，断连后先用这个 |
 | `apply` | `vm, action, request_id` | 只在策略允许至少一种动作时注册；每个请求最多派发一次 |
+| `guest_panel` | `vm` | 可选的来宾内 Sysprep 窗口核验，不截屏，不回传窗口文字 |
 
 例如 `probe` 返回 `power=off, snapshots=authentication_required, tools=not_running`，表示关机、官方命令需要认证、未运行，不能推断没有快照。此时若 `catalog` 同时显示 `status=metadata_only, count=1`，表示本地元数据和文件清单吻合，不代表可以恢复、内容完好或认证已通过。`actions` 按动作给出阻塞原因或 `plan_first`，不代表执行成功。`log_hint=handshake_seen` 仅代表日志内出现过连接序列，不证明用户登录、当前响应或应用就绪。
 
@@ -64,12 +65,13 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 - `start` 只接受关机状态。检查至少 120 秒可用内存，每个样本都要达到该机门槛，默认 8192 MiB。建议客户端超时至少 300 秒。
 - `shutdown`、`suspend` 只接受运行中、Tools 报告可用的实例，限定 `soft`。挂起后当前版本不自动恢复。
 - `checkpoint` 只接受关机状态，快照名固定为 `vmhand-<request_id>`，核对完整名称集合净增一项。不会删除或回滚任何快照。
+- `cancel_sysprep` 是独立的[非视觉交互实验](docs/panel.md)。要求操作者指定的本地虚拟串口、来宾内可见且限时的会话、一次性许可及主机策略，默认不可用。
 - `request_id` 是单次意图的稳定标识：8–48 个小写字母、数字、连字符或下划线，以字母开头。网络异常或客户端超时后**不要换号重发**。不要在标识中放个人信息。
 - 只有 `stage=verified` 表示观测到了预期后态。`unconfirmed` 可能已经实际执行；`held=true` 阻止继续写入。详见 [故障与边界](docs/operations.md)。
 
 ## 验证范围
 
-使用官方 MCP 客户端进行独立进程协议测试，合成后端覆盖并发、故障、策略撤销和快照集合变化。Windows Workstation 26H2 已进行本机只读探查。写操作的自动测试使用合成后端；不把独立控制原型的测试算成本包验收。CI 不需要 VMware，不启动真实来宾。
+使用官方 MCP 客户端进行独立进程协议测试，合成后端覆盖并发、故障、策略撤销和快照集合变化。Windows Workstation 26H2 已进行本机只读探查。已用本包 MCP 实测一次 GUI 冷启动和独立进程查回执，正常关机由外部测试工具完成。其他写操作的回归以合成后端为主，不能据此推断真实来宾验收通过。CI 不需要 VMware，不启动真实来宾。
 
 ```powershell
 .\.venv\Scripts\python.exe -I -m unittest discover -s tests -v

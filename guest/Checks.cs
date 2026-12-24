@@ -1,0 +1,113 @@
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace VmHand {
+    internal sealed class Checks {
+        static int clicks;
+        static IntPtr Handle;
+        delegate IntPtr Callback(IntPtr h, uint m, IntPtr w, IntPtr l);
+        static Callback callback = WndProc;
+        [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+        struct WindowClass {
+            public uint style;
+            public Callback proc;
+            public int extra, windowExtra;
+            public IntPtr instance, icon, cursor, brush, menu;
+            public string name;
+        }
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern ushort RegisterClass(ref WindowClass data);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr DefWindowProc(IntPtr h, uint m, IntPtr w, IntPtr l);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+        static extern IntPtr CreateWindowEx(int ex, string cls, string text, int style, int x, int y,
+            int width, int height, IntPtr parent, IntPtr id, IntPtr module, IntPtr param);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+        static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, int flags, int access, IntPtr security);
+        [DllImport("user32.dll", SetLastError=true)] static extern bool SetThreadDesktop(IntPtr desktop);
+        [DllImport("user32.dll")] static extern bool EnableWindow(IntPtr h, bool enable);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool SetWindowText(IntPtr h, string text);
+        static IntPtr WndProc(IntPtr h, uint m, IntPtr w, IntPtr l) {
+            if (m == 0x111 && l != IntPtr.Zero && (w.ToInt64() & 65535) == 2) clicks++;
+            return DefWindowProc(h,m,w,l);
+        }
+        static int index;
+        static void Check(bool ok) { index++; if (!ok) throw new Exception("Guest fixture failed"); }
+        static void Windows() {
+            var wc = new WindowClass { name="VMHandCheck", proc=callback, instance=GetModuleHandle(null) };
+            Check(RegisterClass(ref wc) != 0);
+            Handle = CreateWindowEx(0, wc.name, "Fixture", 0x10000000, 0, 0, 200, 180, IntPtr.Zero, IntPtr.Zero, wc.instance, IntPtr.Zero);
+            Check(Handle != IntPtr.Zero);
+            int pid = Process.GetCurrentProcess().Id;
+            IntPtr cancel = CreateWindowEx(0, "Button", "Cancel", 0x50000000, 10, 10, 100, 30, Handle, (IntPtr)2, IntPtr.Zero, IntPtr.Zero);
+            IntPtr ok = CreateWindowEx(0, "Button", "OK", 0x50000000, 10, 50, 100, 30, Handle, (IntPtr)1, IntPtr.Zero, IntPtr.Zero);
+            Check(!Panel.SendCancel(pid, Handle, ok));
+            Check(!Panel.SendCancel(pid + 1, Handle, cancel));
+            EnableWindow(cancel, false);
+            Check(!Panel.SendCancel(pid, Handle, cancel));
+            EnableWindow(cancel, true);
+            SetWindowText(cancel, "Continue");
+            Check(!Panel.SendCancel(pid, Handle, cancel));
+            SetWindowText(cancel, "&Cancel");
+            Check(clicks == 0);
+            Check(Panel.CancelButton(pid, Handle, cancel));
+            Check(Panel.SendCancel(pid, Handle, cancel));
+            Check(clicks == 1);
+        }
+        static void Protocol() {
+            int attempts = 0; long now = 0;
+            string prefix = "VH1 " + new string('1', 32) + " ";
+            CheckPanel check = delegate(bool cancel, ref string instance) {
+                if (!cancel) { instance = "fixture"; return "cancel-available"; }
+                Check(instance == "fixture"); attempts++; return "cancelled";
+            };
+            var read = new Session(false, check, delegate {return now;});
+            Check(read.Reply(prefix+"inspect") == prefix+"cancel-available");
+            Check(read.Reply(prefix+"cancel "+new string('a',32)) == prefix+"denied");
+            var s = new Session(true, check, delegate {return now;});
+            Check(s.Reply(prefix+"ping") == prefix+"ready");
+            Check(s.Reply(prefix+"click OK") == null && s.Reply(prefix+"inspect\n") == null);
+            string first = s.Reply(prefix+"inspect").Split(' ')[3];
+            now = 90000;
+            Check(s.Reply(prefix+"cancel "+first) == prefix+"denied");
+            string second = s.Reply(prefix+"inspect").Split(' ')[3];
+            string third = s.Reply(prefix+"inspect").Split(' ')[3];
+            Check(s.Reply(prefix+"cancel "+second) == prefix+"denied" && attempts==0);
+            Check(s.Reply(prefix+"cancel "+third) == prefix+"cancelled");
+            Check(s.Reply(prefix+"cancel "+third) == prefix+"denied");
+            Check(s.Reply(prefix+"receipt "+third) == prefix+"cancelled");
+            Check(s.Reply(prefix+"inspect") == prefix+"cancel-available" && attempts==1);
+            var fault = new Session(true,delegate(bool cancel,ref string instance) {
+                if (cancel) throw new InvalidOperationException(); return "cancel-available";
+            },delegate {return now;});
+            string id=fault.Reply(prefix+"inspect").Split(' ')[3];
+            Check(fault.Reply(prefix+"cancel "+id)==prefix+"unconfirmed");
+            Check(fault.Reply(prefix+"receipt "+id)==prefix+"unconfirmed");
+            Check(fault.Reply(prefix+"cancel "+id)==prefix+"denied");
+        }
+        static int Main(string[] args) {
+            if (args.Length == 1 && args[0] == "--fixture-wire") {
+                bool done=false;
+                var s = new Session(true, delegate(bool cancel, ref string instance) {
+                    if (done) return "absent";
+                    if (cancel && instance == "synthetic") {done=true; return "cancelled";}
+                    instance="synthetic"; return "cancel-available";
+                }, delegate {return 1;});
+                for(int i=0; i<16; i++) {
+                    string input=Console.ReadLine(); if(input==null) break;
+                    Console.WriteLine(s.Reply(input));
+                }
+                return 0;
+            }
+            Protocol();
+            Console.WriteLine("Session checks passed");
+            IntPtr desktop=CreateDesktop("VMHand_"+Guid.NewGuid().ToString("N"),IntPtr.Zero,IntPtr.Zero,0,0x01FF,IntPtr.Zero);
+            Check(desktop!=IntPtr.Zero);
+            if (!SetThreadDesktop(desktop)) return 2;
+            try { Windows(); }
+            catch (Exception error) { Console.WriteLine(error.GetType().Name+" check="+index); return 1; }
+            // Process exit releases the isolated desktop and its windows as one fixture.
+            Console.WriteLine("Private desktop button checks passed");return 0;
+        }
+    }
+}

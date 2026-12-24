@@ -10,7 +10,7 @@ def main():
     parser = argparse.ArgumentParser(prog='vm-hand', allow_abbrev=False)
     parser.add_argument('--config', type=Path, required=True)
     commands = parser.add_subparsers(dest='tool', required=True)
-    for name, fields in {'serve': (), 'inventory': (), 'inspect': ('vm',), 'probe': ('vm',),
+    for name, fields in {'serve': (), 'inventory': (), 'inspect': ('vm',), 'probe': ('vm',), 'guest_panel': ('vm',),
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
                          'receipt': ('vm', 'request_id'), 'wait': ('vm', 'goal')}.items():
         cmd = commands.add_parser(name)
@@ -21,14 +21,19 @@ def main():
     init = commands.add_parser('init', help='Create a new read-only local policy for a signed installation')
     init.add_argument('--workstation', type=Path, required=True)
     init.add_argument('--vmx', type=Path, required=True)
+    init.add_argument('--with-panel', action='store_true', help='Prepare a private COM1 pipe name; no VM changes')
     args = vars(parser.parse_args())
     if args['tool'] == 'init':
         from .setup import create
         try:
-            create(args['config'], args['workstation'], args['vmx'])
+            create(args['config'], args['workstation'], args['vmx'], args['with_panel'])
         except Exception:
             parser.error('Policy not initialized. Check vendor signatures and use fresh, separate local paths.')
-        print('{"ok":true,"vm":"lab","read_only":true}')
+        result = {'ok': True, 'vm': 'lab', 'read_only': True}
+        if args['with_panel']:
+            from .panel import PREFIX
+            result['local_pipe'] = PREFIX + load(args['config']).target('lab').pipe
+        print(json.dumps(result))
         return 0
     try:
         engine = Engine(load(args.pop('config')))

@@ -7,6 +7,7 @@ import subprocess
 import threading
 import time
 
+from . import panel
 from .policy import Denied, checked_path, require
 
 MAX_OUTPUT = 262144
@@ -130,6 +131,15 @@ class Workstation:
         return {b'running': 'running', b'installed': 'installed', b'not installed': 'absent',
                 b'unknown': 'unknown'}.get(raw, 'unknown')
 
+    def guest_panel(self, vm, cancel=False):
+        require(vm.pipe is not None, 'panel_disabled')
+        raw = self.vmrun('list')
+        require(parse_list(raw, vm.vmx) and len(raw.splitlines()) == 2, 'dedicated_guest_required')
+        with panel.connect(self.policy, vm) as link:
+            if cancel:
+                return panel.cancel(link)
+            return panel.inspect(link)
+
     def dispatch(self, vm, action, token):
         path = str(vm.vmx)
         if action == 'start':
@@ -140,6 +150,8 @@ class Workstation:
             return self.vmrun('stop' if action == 'shutdown' else 'suspend', path, 'soft', timeout=50)
         if action == 'checkpoint':
             return self.vmrun('snapshot', path, 'vmhand-' + token, timeout=90)
+        if action == 'cancel_sysprep':
+            return self.guest_panel(vm, cancel=True)
         raise Denied('unsupported')
 
     def wait(self, vm, goal, seconds):

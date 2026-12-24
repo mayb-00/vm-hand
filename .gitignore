@@ -5,6 +5,9 @@
 !/pyproject.toml
 !/vmhand/
 !/vmhand/*.py
+!/guest/
+!/guest/*.cs
+!/guest/*.ps1
 !/tests/
 !/tests/*.py
 !/docs/

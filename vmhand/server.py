@@ -5,7 +5,7 @@ from typing import Any, Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-Action = Literal['start', 'shutdown', 'suspend', 'checkpoint']
+Action = Literal['start', 'shutdown', 'suspend', 'checkpoint', 'cancel_sysprep']
 Goal = Literal['running', 'off', 'suspended']
 
 
@@ -45,6 +45,12 @@ def server(engine):
     def receipt(vm: str, request_id: str) -> dict[str, Any]:
         """Read a prior action. Only verified means the expected result was observed."""
         return engine.call('receipt', vm=vm, request_id=request_id)
+
+    if any(t.pipe for t in engine.policy.targets.values()):
+        @app.tool(annotations=read)
+        async def guest_panel(vm: str) -> dict[str, Any]:
+            """Inspect the verified Sysprep dialog via a local guest session. Never returns pixels or text."""
+            return await to_thread(engine.call, 'guest_panel', vm=vm)
 
     if any(t.actions for t in engine.policy.targets.values()):
         @app.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,

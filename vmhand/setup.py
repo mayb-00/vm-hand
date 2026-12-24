@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import os
+import secrets
 import subprocess
 
 from .policy import checked_path, digest, load, require
@@ -21,7 +22,7 @@ if($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo([Security.Cryptogr
     require(result.returncode == 0, 'publisher_not_verified')
 
 
-def create(path, workstation, vmx):
+def create(path, workstation, vmx, with_panel=False):
     folder = checked_path(str(path.parent), True)
     require(path.is_absolute() and path.suffix == '.toml' and not path.exists(), 'new_config_required')
     workstation = checked_path(str(workstation), True)
@@ -29,8 +30,11 @@ def create(path, workstation, vmx):
     require(vmx.suffix.lower() == '.vmx' and not folder.is_relative_to(vmx.parent)
             and not folder.is_relative_to(workstation), 'separate_directory_required')
     hashes = {}
-    for name in ('vmrun', 'vmware'):
-        exe = checked_path(str(workstation / (name + '.exe')))
+    programs = {'vmrun': 'vmrun.exe', 'vmware': 'vmware.exe'}
+    if with_panel:
+        programs['vmx'] = 'x64/vmware-vmx.exe'
+    for name, relative in programs.items():
+        exe = checked_path(str(workstation / relative))
         before = digest(exe)
         verify_publisher(exe)
         require(before == digest(exe), 'binary_changed')
@@ -42,6 +46,8 @@ def create(path, workstation, vmx):
              *(f'{name} = "{value}"' for name, value in hashes.items()), '', '[vm.lab]',
              f'vmx = {json.dumps(str(vmx), ensure_ascii=False)}', 'actions = []',
              'min_free_mib = 8192', 'gui_start = false', '']
+    if with_panel:
+        lines.extend([f'pipe = "{secrets.token_hex(16)}"', ''])
     with path.open('x', encoding='utf-8') as stream:
         stream.write('\n'.join(lines))
     require(not load(path).targets['lab'].actions)
