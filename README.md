@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.2 是实验预览版。默认只读。对加密虚拟机，能列出实例不代表能读取快照或登录来宾。不会把认证失败解释为没有快照，也不会在失败时自动强制断电。
+> 0.3 是实验预览版。新增[来宾文件往返验证](docs/jobs.md)，仅传输自动生成的测试字节。默认只读。对加密虚拟机，能列出实例不代表能读取快照或登录来宾。不会把认证失败解释为没有快照，也不会在失败时自动强制断电。
 
 ## 一次配置
 
@@ -54,7 +54,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 ## 明确授权后才执行
 
-仅适用于可丢弃、无其他人在用的实验虚拟机。操作者在本地 TOML 的相应 `[vm.lab]` 下设置动作白名单，例如 `actions = ["start", "shutdown"]`，然后重启 MCP 服务。授权是持续的，不是逐次弹窗确认。**先验证关机路径，再允许无人值守启动。** `gui_start = true` 在启动时改用 Workstation 主程序的 `-x`，可能将窗口带到前台；不能保证消除口令提示，无法替代加密认证。其他操作仍使用 `vmrun`。
+仅适用于可丢弃、无其他人在用的实验虚拟机。操作者在本地 TOML 的相应 `[vm.lab]` 下设置动作白名单，例如 `actions = ["start", "shutdown"]`，然后重启 MCP 服务。授权是持续的，不是逐次弹窗确认。**先验证关机路径，再允许无人值守启动。** `gui_start = true` 在启动时改用 Workstation 主程序的 `-x`，可能将窗口带到前台；不能保证消除口令提示，无法替代加密认证。关机、挂起和创建快照仍使用 `vmrun`；`cancel_sysprep` 和 `file_trial` 使用来宾专用串口。
 
 ```powershell
 & $hand --config $cfg plan lab start
@@ -71,7 +71,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 ## 验证范围
 
-使用官方 MCP 客户端进行独立进程协议测试，合成后端覆盖并发、故障、策略撤销和快照集合变化。Windows Workstation 26H2 已进行本机只读探查。已用本包 MCP 实测一次 GUI 冷启动和独立进程查回执，正常关机由外部测试工具完成。其他写操作的回归以合成后端为主，不能据此推断真实来宾验收通过。CI 不需要 VMware，不启动真实来宾。
+使用官方 MCP 客户端进行独立进程协议测试，合成后端覆盖并发、故障、策略撤销和快照集合变化。Windows Workstation 26H2 已进行本机只读探查和一次真实来宾交互。使用串口和官方 MCP 客户端在已获许可的英文 Windows 11 审核桌面取消 Sysprep 后，独立进程回读窗口缺席，三轮断开重连后仍一致。没有使用截图、键鼠模拟或传递密码。这不是任意 GUI 或跨登录自动控制的证明。已用本包 MCP 实测一次 GUI 冷启动和独立进程查回执，正常关机由外部测试工具完成。其他写操作的回归以合成后端为主，不能据此推断真实来宾验收通过。CI 不需要 VMware，不启动真实来宾。
 
 ```powershell
 .\.venv\Scripts\python.exe -I -m unittest discover -s tests -v

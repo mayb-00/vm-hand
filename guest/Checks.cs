@@ -86,6 +86,13 @@ namespace VmHand {
             Check(fault.Reply(prefix+"cancel "+id)==prefix+"denied");
         }
         static int Main(string[] args) {
+            if (args.Length == 1 && args[0] == "--worker") return Worker.Run();
+            if (args.Length == 1 && args[0] == "--fixture-job") {
+                var jobs = new Jobs(Worker.Execute);
+                string line;
+                while ((line = Console.ReadLine()) != null) Console.WriteLine(jobs.Reply(line) ?? "invalid");
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--verify-local-publisher") return Panel.Publisher() ? 0 : 1;
             if (args.Length == 1 && args[0] == "--fixture-wire") {
                 bool done=false;

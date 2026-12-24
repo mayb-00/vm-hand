@@ -1,0 +1,55 @@
+"""Single-use guest file trial. No model-supplied content or paths."""
+import base64
+import hashlib
+import re
+import secrets
+import time
+
+from .policy import require
+
+BLOCK = 384
+SIZE = 4096
+
+
+def ask(link, command):
+    nonce = secrets.token_hex(16)
+    prefix = f'VJ1 {nonce} '.encode('ascii')
+    frame = prefix + command.encode('ascii') + b'\n'
+    require(len(frame) <= 641, 'job_frame_limit')
+    reply = link(frame)
+    require(len(reply) <= 641 and reply.startswith(prefix) and reply.endswith(b'\n') and
+            re.fullmatch(rb'[-A-Za-z0-9+/= ]+', reply[len(prefix):-1]), 'job_reply_invalid')
+    return reply[len(prefix):-1].decode('ascii')
+
+
+def available(link):
+    match = re.fullmatch('ready ([a-f0-9]{32}) empty', ask(link, 'status'))
+    require(match, 'job_session_required')
+    return match[1]
+
+
+def trial(link, current, size=SIZE):
+    require(type(size) is int and 1 <= size <= 65536, 'job_size')
+    deadline = time.monotonic() + 90
+    session = available(link)
+    job = secrets.token_hex(16)
+    key = session + ' ' + job
+    data = secrets.token_bytes(size)
+    sha = hashlib.sha256(data).hexdigest()
+
+    def check(command, expected):
+        require(time.monotonic() < deadline, 'job_timeout')
+        current()
+        require(ask(link, command) == expected, 'job_not_verified')
+
+    check(f'begin {key} {size} {sha}', 'accepted')
+    for offset in range(0, size, BLOCK):
+        chunk = data[offset:offset + BLOCK]
+        encoded = base64.b64encode(chunk).decode('ascii')
+        check(f'put {key} {offset} {encoded}', f'received {offset + len(chunk)}')
+    check(f'run {key}', 'verified')
+    check(f'receipt {key}', 'verified')
+    for offset in range(0, size, BLOCK):
+        expected = base64.b64encode(data[offset:offset + BLOCK]).decode('ascii')
+        check(f'get {key} {offset}', f'data {offset} {expected}')
+    return size

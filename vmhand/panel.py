@@ -103,6 +103,7 @@ class LocalPipe:
 
     def __call__(self, frame):
         n = w.DWORD()
+        limit = 641 if frame.startswith(b'VJ1 ') else 96
         require(self.write(self.handle, frame, len(frame), c.byref(n), None) and n.value == len(frame), 'pipe_write')
         end = time.monotonic() + 24
         buf = c.create_string_buffer(128)
@@ -112,7 +113,7 @@ class LocalPipe:
                 require(c.get_last_error() == 232, 'pipe_disconnected')  # ERROR_NO_DATA
             elif n.value:
                 raw += buf.raw[:n.value]
-                require(len(raw) <= 96, 'reply_limit')
+                require(len(raw) <= limit, 'reply_limit')
                 if b'\n' in raw:
                     return raw
             time.sleep(0.03)

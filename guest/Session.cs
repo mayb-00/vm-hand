@@ -47,8 +47,9 @@ namespace VmHand {
     }
 
     internal static class Program {
-        static int Serve(bool allowed) {
+        static int Serve(bool allowed, bool runJob) {
             var timer = Stopwatch.StartNew();
+            Jobs jobs = runJob ? new Jobs(Worker.Execute) : null;
             var session = new Session(allowed, Panel.Review, delegate { return timer.ElapsedMilliseconds; });
             using (var port = new SerialPort("COM1", 115200, Parity.None, 8, StopBits.One)) {
                 port.ReadTimeout = 500;
@@ -56,25 +57,30 @@ namespace VmHand {
                 port.NewLine = "\n";
                 port.Open();
                 Console.WriteLine("VM Hand ready on COM1 (15 min max). Close this window to end.");
-                Console.WriteLine(allowed ? "One verified Sysprep Cancel permitted." : "Read only.");
+                Console.WriteLine(runJob ? "One 64 KiB file verification worker permitted." :
+                    allowed ? "One verified Sysprep Cancel permitted." : "Read only.");
                 var line = new StringBuilder();
                 bool discard = false;
                 int requests = 0, bytes = 0;
-                while (timer.ElapsedMilliseconds < 900000 && requests < 64 && bytes < 16384) {
+                int limit = runJob ? 640 : 96;
+                while (timer.ElapsedMilliseconds < 900000 && requests < (runJob ? 800 : 64) && bytes < (runJob ? 262144 : 16384)) {
                     int b;
                     try { b = port.ReadByte(); } catch (TimeoutException) { continue; }
                     bytes++;
                     if (b == 10) {
                         if (!discard && line.Length != 0) {
                             requests++;
-                            string result = session.Reply(line.ToString());
+                            string wire = line.ToString();
+                            string result = (runJob && wire.StartsWith("VJ1 ", StringComparison.Ordinal)) ?
+                                jobs.Reply(wire) : session.Reply(wire);
                             if (result != null) {
-                                Console.WriteLine(result.Split(' ')[2]);
+                                string state = result.Split(' ')[2];
+                                if (state != "received" && state != "data") Console.WriteLine(state);
                                 port.WriteLine(result);
                             }
                         }
                         line.Clear(); discard = false;
-                    } else if (line.Length >= 96 || b < 32 || b > 126) discard = true;
+                    } else if (line.Length >= limit || b < 32 || b > 126) discard = true;
                     else if (!discard) line.Append((char)b);
                 }
             }
@@ -83,16 +89,18 @@ namespace VmHand {
 
         static int Main(string[] args) {
             try {
+                if (args.Length == 1 && args[0] == "--worker") return Worker.Run();
                 if (args.Length > 0) return 2;
                 if (!Panel.InLab()) { Console.WriteLine("Not a supported VMware guest."); return 3; }
                 Console.WriteLine("VM Hand | Windows guest | no screenshots, no network, no installation");
                 string stamp = null;
                 Console.WriteLine("Sysprep inspection: " + Panel.Review(false, ref stamp));
                 Console.WriteLine("R = read-only COM1 session   C = permit one verified Sysprep Cancel");
+                Console.WriteLine("J = one file round trip, at most 64 KiB, own worker only, no Cancel");
                 Console.WriteLine("Use only with a dedicated local VM Hand pipe. Any other key exits.");
                 var key = Console.ReadKey(true).Key;
-                if (key != ConsoleKey.R && key != ConsoleKey.C) return 0;
-                return Serve(key == ConsoleKey.C);
+                if (key != ConsoleKey.R && key != ConsoleKey.C && key != ConsoleKey.J) return 0;
+                return Serve(key == ConsoleKey.C, key == ConsoleKey.J);
             } catch {
                 Console.WriteLine("Session stopped. Verify guest, COM1 and permissions. No retry.");
                 return 1;

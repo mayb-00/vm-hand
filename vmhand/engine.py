@@ -7,8 +7,9 @@ from . import catalog
 from .policy import ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
-PRE = {'start': 'off', 'shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', 'cancel_sysprep': 'running'}
-POST = {'start': 'running', 'shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', 'cancel_sysprep': 'running'}
+GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified'}
+PRE = {'start': 'off', 'shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+POST = {'start': 'running', 'shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
 
 
 def readiness(action, status, target):
@@ -18,8 +19,8 @@ def readiness(action, status, target):
         return 'operator_review_required'
     if status['power'] != PRE[action]:
         return 'wrong_power_state'
-    if action == 'cancel_sysprep':
-        return 'check_guest_panel'
+    if action in GUEST:
+        return 'check_guest_panel' if action == 'cancel_sysprep' else 'check_job_session'
     if action == 'start' and status['host_available_mib'] < target.min_free_mib:
         return 'low_memory'
     if action == 'checkpoint':
@@ -106,7 +107,7 @@ class Engine:
         if isinstance(status['snapshots'], int) and status['catalog'].get('count', status['snapshots']) != status['snapshots']:
             status['catalog'] = {'status': 'inconsistent'}
         status['actions'] = {action: readiness(action, status, target) for action in ACTIONS
-                             if action != 'cancel_sysprep' or target.pipe}
+                             if action not in GUEST or target.pipe}
         return status
 
     def guest_panel(self, vm):
@@ -139,7 +140,9 @@ class Engine:
         if action == 'cancel_sysprep':
             observed = self.guest_panel(vm)
             require(observed['window'] == 'cancel-available' and observed['guest_permits_cancel'], 'guest_consent_required')
-        expected = 'panel_absent' if action == 'cancel_sysprep' else POST[action]
+        if action == 'file_trial':
+            self.backend.file_trial(target, execute=False)
+        expected = GUEST.get(action, POST[action])
         return dict(vm=vm, action=action, expect=expected, start_window_seconds=120 if action == 'start' else 0)
 
     def check_catalog(self, target):

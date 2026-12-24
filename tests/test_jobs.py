@@ -1,0 +1,132 @@
+import contextlib
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from vmhand import jobs
+from vmhand.policy import Denied
+
+
+class Limits(unittest.TestCase):
+    def test_no_unsolicited_messages(self):
+        for wrong in (b'', b'\n', b'bad\n', b'VJ1 ' + b'f'*32 + b' verified\n'):
+            with self.assertRaises(Denied):
+                jobs.ask(lambda _: wrong, 'status')
+        for payload in (b'verified\nextra\n', b'x'*641 + b'\n', b'\xff\n', b'ready abc empty\n'):
+            with self.assertRaises(Denied):
+                jobs.available(lambda msg: msg[:37]+payload)
+
+    def test_invalid_size_before_transmission(self):
+        for n in (0, -1, True, 65537):
+            with self.assertRaises(Denied):
+                jobs.trial(self.fail, self.fail, n)
+
+    def test_response_corruption(self):
+        def link(msg):
+            verb = msg.split()[2]
+            return msg[:37] + {b'status': b'ready ' + b'a'*32 + b' empty',
+                              b'begin': b'accepted', b'put': b'received 2', b'run': b'verified',
+                              b'receipt': b'verified', b'get': b'data 0 AAAA'}[verb] + b'\n'
+        with self.assertRaisesRegex(Denied, 'job_not_verified'):
+            jobs.trial(link, lambda: None, 2)
+
+
+@unittest.skipUnless(os.name == 'nt', 'Windows worker')
+class Wire(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.dir.cleanup)
+        out = Path(cls.dir.name) / 'build'
+        script = Path(__file__).resolve().parents[1] / 'guest/build.ps1'
+        subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                        str(script), '-Output', str(out)], timeout=45, check=True)
+        cls.exe = out / 'Checks.exe'
+
+    @contextlib.contextmanager
+    def link(self):
+        with subprocess.Popen([self.exe, '--fixture-job'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env=dict(os.environ, TEMP=self.dir.name, TMP=self.dir.name)) as proc:
+            def send(msg):
+                proc.stdin.write(msg)
+                proc.stdin.flush()
+                return proc.stdout.readline().replace(b'\r\n', b'\n')
+            try:
+                yield send
+            finally:
+                proc.stdin.close()
+                self.assertEqual(proc.wait(timeout=15), 0)
+                self.assertEqual(list(Path(self.dir.name).glob('vmhand-*.bin')), [])
+
+    def test_binary_boundaries(self):
+        for size in (1, 383, 384, 385, 4096, 65536):
+            with self.subTest(size=size), self.link() as link:
+                self.assertEqual(jobs.trial(link, lambda: None, size), size)
+                with self.assertRaises(Denied):
+                    jobs.available(link)
+
+    def test_engine_and_worker(self):
+        from unittest.mock import patch
+        from vmhand.policy import load
+        from vmhand.engine import Engine
+        with self.link() as link, tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for d in ('state', 'vm', 'product'):
+                (root/d).mkdir()
+            vmx = root/'vm'/'sample.vmx'
+            vmx.touch()
+            cfg = root/'config.toml'
+            cfg.write_text(f'''state = "{root.as_posix()}/state"
+workstation = "{root.as_posix()}/product"
+[hashes]
+vmx = "{'a'*64}"
+vmware = "{'a'*64}"
+vmrun = "{'a'*64}"
+[vm.lab]
+vmx = "{vmx.as_posix()}"
+pipe = "{'b'*32}"
+actions = ["file_trial"]
+''', encoding='utf8')
+            engine = Engine(load(cfg))
+            listing = f'Total running VMs: 1\n{vmx.as_posix()}\n'.encode()
+            with patch.object(engine.backend, 'status', return_value={'power':'running'}), \
+                    patch.object(engine.backend, 'vmrun', return_value=listing), \
+                    patch('vmhand.panel.connect', side_effect=lambda *args: contextlib.nullcontext(link)):
+                args = dict(vm='lab',action='file_trial',request_id='trialcase01')
+                self.assertEqual(engine.call('apply', **args).get('stage'), 'verified')
+                self.assertTrue(engine.call('apply', **args)['prior'])
+                self.assertEqual(engine.call('plan',vm='lab',action='file_trial')['reason'], 'job_session_required')
+
+    def test_revoke_before_run(self):
+        seen = []
+        with self.link() as link:
+            def intercept(msg):
+                seen.append(msg.split()[2])
+                return link(msg)
+            def guard():
+                if b'put' in seen:
+                    raise Denied('revoked')
+            with self.assertRaisesRegex(Denied, 'revoked'):
+                jobs.trial(intercept, guard, 1)
+            self.assertNotIn(b'run', seen)
+
+    def test_lost_reply_and_wrong_input(self):
+        for integrity in (True, False):
+            with self.link() as link:
+                key = jobs.available(link) + ' ' + 'b'*32
+                def ask(command):
+                    return jobs.ask(link, command.replace('KEY', key))
+                expected = hashlib.sha256(b'abc').hexdigest() if integrity else '0'*64
+                self.assertEqual(ask('begin KEY 3 '+expected), 'accepted')
+                self.assertEqual(ask('put KEY 1 YWJj'), 'denied')
+                self.assertEqual(ask('run KEY'), 'denied')
+                self.assertEqual(ask('put KEY 0 YWJj'), 'received 3')
+                self.assertEqual(ask('put KEY 0 YWJj'), 'denied')
+                ask('run KEY')  # discard reply, reconnect logically by querying instead of rerunning
+                self.assertEqual(ask('receipt KEY'), 'verified' if integrity else 'unconfirmed')
+                self.assertEqual(ask('run KEY'), 'denied')
+                self.assertEqual(ask('get KEY 0'), 'data 0 YWJj' if integrity else 'denied')
+                self.assertEqual(ask('get KEY 1'), 'denied')
