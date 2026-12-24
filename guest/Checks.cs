@@ -86,6 +86,21 @@ namespace VmHand {
             Check(fault.Reply(prefix+"cancel "+id)==prefix+"denied");
         }
         static int Main(string[] args) {
+            if (args.Length == 0) {
+                int calls = 0;
+                Func<uint,uint> simulate = delegate(uint flags) {
+                    calls++;
+                    Check(flags == (calls == 1 ? 0x80000001U : 0x80000000U));
+                    return 0x80000000U;
+                };
+                try {
+                    using (var scope = new JobScope(simulate)) throw new OperationCanceledException();
+                } catch (OperationCanceledException) { Check(calls == 2); }
+                bool denied = false;
+                try { new JobScope(delegate(uint flags) { return 0; }); }
+                catch (InvalidOperationException) { denied = true; }
+                Check(denied);
+            }
             if (args.Length == 1 && args[0] == "--worker") return Worker.Run(false);
             if (args.Length == 1 && args[0] == "--worker-framed") return Worker.Run(true);
             if (args.Length == 1 && args[0] == "--fixture-job") {

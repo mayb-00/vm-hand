@@ -13,7 +13,7 @@ $csc=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $dest=[IO.Path]::GetFullPath($Output)
 if(Test-Path -LiteralPath $dest){throw 'New output directory required'}
 New-Item -ItemType Directory -Path $dest | Out-Null
-$common=@('/nologo','/platform:x64','/warnaserror+','/optimize+',(Join-Path $PSScriptRoot 'Panel.cs'),(Join-Path $PSScriptRoot 'Session.cs'),(Join-Path $PSScriptRoot 'Jobs.cs'))
+$common=@('/nologo','/platform:x64','/warnaserror+','/optimize+',(Join-Path $PSScriptRoot 'Panel.cs'),(Join-Path $PSScriptRoot 'Session.cs'),(Join-Path $PSScriptRoot 'Jobs.cs'),(Join-Path $PSScriptRoot 'JobScope.cs'))
 $test=Join-Path $dest 'Checks.exe'
 & $csc "/out:$test" '/main:VmHand.Checks' @common (Join-Path $PSScriptRoot 'Checks.cs')
 if ($LASTEXITCODE) { throw 'Fixture compile failed' }
