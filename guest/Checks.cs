@@ -86,6 +86,7 @@ namespace VmHand {
             Check(fault.Reply(prefix+"cancel "+id)==prefix+"denied");
         }
         static int Main(string[] args) {
+            if (args.Length == 1 && args[0] == "--verify-local-publisher") return Panel.Publisher() ? 0 : 1;
             if (args.Length == 1 && args[0] == "--fixture-wire") {
                 bool done=false;
                 var s = new Session(true, delegate(bool cancel, ref string instance) {

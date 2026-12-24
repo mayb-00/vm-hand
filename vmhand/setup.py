@@ -12,7 +12,8 @@ def verify_publisher(exe):
     require(os.name == 'nt', 'windows_required')
     system = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
     # Keep the literal path out of PowerShell source, even for paths containing quotes.
-    script = """$ErrorActionPreference='Stop'
+    script = r"""$ErrorActionPreference='Stop'
+Import-Module ($PSHOME+'\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')
 $s=Get-AuthenticodeSignature -LiteralPath $env:VMHAND_VERIFY_FILE
 if($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -notin @('Broadcom Inc','VMware, Inc.')){exit 2}
 """

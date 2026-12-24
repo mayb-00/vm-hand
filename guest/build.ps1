@@ -1,6 +1,14 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Output, [switch]$Disc)
 $ErrorActionPreference='Stop'
+function Digest([string]$File) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($File)
+        try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+        finally { $stream.Dispose() }
+    } finally { $sha.Dispose() }
+}
 $csc=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $dest=[IO.Path]::GetFullPath($Output)
 if(Test-Path -LiteralPath $dest){throw 'New output directory required'}
@@ -14,7 +22,7 @@ if ($LASTEXITCODE) { throw 'Fixture validation failed' }
 $agent=Join-Path $dest 'PANEL.EXE'
 & $csc "/out:$agent" '/main:VmHand.Program' @common
 if ($LASTEXITCODE) { throw 'Panel compile failed' }
-Get-FileHash -Algorithm SHA256 -LiteralPath $agent | Select-Object -ExpandProperty Hash
+Digest $agent
 if ($Disc) {
     $stage = Join-Path $dest 'disc'
     New-Item -ItemType Directory -Path $stage | Out-Null
@@ -28,5 +36,5 @@ if ($Disc) {
     $image=$fs.CreateResultImage()
     $iso=Join-Path $dest 'VMHAND.ISO'
     [VmHand.Disc]::Save($image.ImageStream,([long]$image.TotalBlocks*$image.BlockSize),$iso)
-    Get-FileHash -Algorithm SHA256 -LiteralPath $iso | Select-Object -ExpandProperty Hash
+    Digest $iso
 }

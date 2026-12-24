@@ -52,7 +52,9 @@ namespace VmHand {
         internal static bool Publisher() {
             // Windows components may be catalog-signed rather than individually signed.
             var ps = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-            const string code = "$ErrorActionPreference='Stop'; $s=Get-AuthenticodeSignature -LiteralPath " +
+            const string code = "$ErrorActionPreference='Stop'; " +
+                @"Import-Module ($PSHOME+'\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1'); " +
+                "$s=Get-AuthenticodeSignature -LiteralPath " +
                 "([IO.Path]::Combine([Environment]::SystemDirectory,'Sysprep','Sysprep.exe'));" +
                 "if($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo(" +
                 "[Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -ne 'Microsoft Windows'){exit 2}; exit 0";
