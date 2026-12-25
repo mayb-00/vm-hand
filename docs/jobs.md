@@ -80,6 +80,22 @@ python -I operator/launch.py --config <模型策略> --profile <本机配置> la
 3. 模型通过 `inventory` 获得唯一工作包编号，`experiment_status(vm, experiment_id)` 查看 `available` 后可调用 `run_experiment(vm, experiment_id)`。请求只写本地一次标记，不启动宿主程序，不包含任何路径、凭据、程序参数或策略。`requested` 不是执行证明。`stop_experiment` 仅请求后续检查点停止，不能撤销已经派发的操作；停止可能保留运行中的 VM。不要因断线再提交。
 4. `experiment_status` 也可在撤权后按原编号离线复查 `.cycle`、九份独立回执、输入、回收件和报告。只以 `status=verified` 判定当轮完成。`recorded_final_power` 是历史记录；实时电源用 `inspect`。`incomplete` 不代表控制器仍运行，`next_receipt` 是需要核对的原编号，不是重派指令。`.offer` 和 `.requested` 不具备签发权限，过期或残留标记不可复用。与其余账本一样，仅适用于受信任本机且有适当目录权限的环境。
 
+### 不写 C# 的原生窗口流程
+
+先在可信目录用 `guest/plan.ps1 -Output <新目录>` 构建通用 `Experiment.exe`，再将审核过的独立 Win32 EXE 和 `surface.tsv` 放入该目录。配置文件是无 BOM UTF-8、制表符分隔，末行也要换行，最多 24 行、32 KiB。首行指定程序文件名、小写 SHA-256、唯一窗口类和完整标题；然后按顺序执行原生控件动作。下面以 `SurfaceDemo.exe` 为例，替换摘要占位符：
+
+```text
+window	SurfaceDemo.exe	<应用摘要>	SurfaceDemo	Case converter
+expect	104	Ready
+choose	109	1	Plain
+fill	101	Orchid 42
+select	102	Uppercase
+invoke	103	Convert
+expect	104	ORCHID 42
+```
+
+`choose` 的第三列是零起始索引。每次 `expect` 等待最多一秒，末行必须是 `expect`；正常关闭并核验退出后返回末次实读标签加 LF，UTF-8 无 BOM。宿主仍需独立预测结果摘要，审核整个包，再按 `workspace-stage` 和 `launch.py` 流程执行。不能把当前屏幕、密码框、许可、安全提示或任意软件交给配置盲操作。不是脚本解释器，不解析变量、路径表达式或命令。新程序必须先确认控件语义与退出行为，失败保留现场，不回退键鼠。
+
 ### 非视觉操作单独的 Win32 应用
 
 `guest/NativeSurface.cs` 是供已审查项目编译使用的来宾端 C# 接口。它只启动同一受审查目录中的单个指定 EXE，固定其 SHA-256 和进程句柄，要求同一非交互窗口站和独立桌面，不接管既有窗口。`WaitWindow` 核验唯一顶层窗口类和标题；`ControlIds` 列出指定原生类的直接子控件 ID，不返回窗口标题或字段值。`FillEmpty` 仅支持空的非密码、非只读 Edit；`Select` 要求未选中的自动复选框；`Choose(id, expectedIndex, label)` 只处理关闭状态的标准非自绘下拉列表，要求从零开始的索引与 Windows 不区分大小写的完整字符串唯一匹配，重复、已选中或位置变化均拒绝。选择后发送一次选择变化通知并复核；`Invoke` 要求精确 ID、按钮样式和文字；`ReadLabel` / `WaitLabel` 只读指定文本型 Static。`CloseAndVerify` 请求正常关闭并核对退出码；`Dispose` 不强杀。重复 ID、窗口替换、模态遮挡、禁用、控件身份或状态不符时拒绝。只用于操作者已审核的无破坏性语义；不要把许可、删除、密码、安全提示或未保存内容的处理交给此接口。它不是通用 UIA 浏览器。
