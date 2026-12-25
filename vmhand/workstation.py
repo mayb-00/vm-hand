@@ -198,14 +198,22 @@ class Workstation:
             require(available_mib() >= max(8192, vm.min_free_mib), 'low_memory')
 
         guard()
-        desktop = Desktop(self.policy.binary('vmware'), vm.vmx.stem, guard)
+        # Keep per-monitor coordinates through PostMessage too. Restoring the
+        # caller context before dispatch can rescale the packed client point.
+        dpi = panel.bind(ctypes.windll.user32, 'SetThreadDpiAwarenessContext', ctypes.c_void_p, ctypes.c_void_p)
+        old = dpi(-4)
+        require(old, 'dpi_unavailable')
         try:
-            if execute:
-                desktop.start()
-            else:
-                desktop.entry()
+            desktop = Desktop(self.policy.binary('vmware'), vm.vmx.stem, guard)
+            try:
+                if execute:
+                    desktop.start()
+                else:
+                    desktop.entry()
+            finally:
+                desktop.close()
         finally:
-            desktop.close()
+            require(dpi(old), 'dpi_restore_failed')
 
     def desktop_shutdown(self, vm, *, execute):
         from .desktop import Desktop

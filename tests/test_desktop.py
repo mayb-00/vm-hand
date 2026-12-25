@@ -53,6 +53,34 @@ class DesktopTests(unittest.TestCase):
         d.move.assert_not_called()
         d.post.assert_not_called()
 
+    @unittest.skipUnless(__import__('os').name == 'nt', 'Windows DPI context')
+    def test_start_retains_receiver_dpi_through_post_and_restores_on_failure(self):
+        import ctypes as c
+        from vmhand.panel import bind
+        from vmhand.workstation import Workstation
+        query = bind(c.windll.user32, 'GetThreadDpiAwarenessContext', c.c_void_p)
+        awareness = bind(c.windll.user32, 'GetAwarenessFromDpiAwarenessContext', c.c_int, c.c_void_p)
+        switch = bind(c.windll.user32, 'SetThreadDpiAwarenessContext', c.c_void_p, c.c_void_p)
+        original = switch(-1)
+        self.assertTrue(original)
+        try:
+            backend = Mock()
+            backend.vmrun.return_value = b'Total running VMs: 0'
+            backend.status.return_value = {'power':'off'}
+            vm = Mock(min_free_mib=8192)
+            with patch('vmhand.desktop.Desktop') as gui, patch('vmhand.panel.verify_config'), \
+                    patch('vmhand.saved.require_cold'), patch('vmhand.workstation.available_mib',return_value=9200):
+                def start():
+                    self.assertEqual(awareness(query()), 2)
+                    raise Denied('unexpected_menu')
+                gui.return_value.start.side_effect = start
+                with self.assertRaisesRegex(Denied, 'unexpected_menu'):
+                    Workstation.desktop_start(backend,vm,execute=True)
+                self.assertEqual(awareness(query()), 0)
+                gui.return_value.close.assert_called_once()
+        finally:
+            switch(original)
+
     def test_start_up_guest_is_not_power_on_or_firmware(self):
         for change in ('none', 'selection', 'disabled', 'identity'):
             d = Mock()
