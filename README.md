@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0.dev11 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0.dev12 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 从源码构建 Windows 操作包
 
@@ -34,9 +34,9 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 需要无人值守的单次冷启动、非交互文件核验、正常关机，可使用[操作者闭环](docs/operations.md)。这与开放任意命令或给模型签发凭据的权限不同。
 
-`tools_inventory` 通过独立单次凭单查询来宾的配置资源和进程计数。凭据不离开宿主工具。`receipt` 可以在关机后复查当时的结构化观测。
+`tools_session` 用于区分当前控制台没有用户、已锁定、已解锁或无法判断，并独立报告 Tools 探针令牌。`tools_inventory` 通过独立单次凭单查询来宾的配置资源和进程计数。凭据不离开宿主工具。`receipt` 可以在关机后复查当时的结构化观测。
 
-要在多次调用间保留真实项目文件，可使用[项目工作包](docs/jobs.md#项目工作包)。通过独立的 `workspace_push`、`workspace_pull`、`workspace_clear` 传入、回收和清理归档；文件操作无需登录交互桌面。另行授权的 `workspace_run` 可在已登录的普通交互环境中执行经审核归档内的 `Experiment.exe`，取回报告并独立校验。执行不是文件传输的一部分。需要一次完成桌面线索检查、部署、回收、运行、报告验证和清理时，可用 `operator/project.py`，默认仅预检。
+要在多次调用间保留真实项目文件，可使用[项目工作包](docs/jobs.md#项目工作包)。通过独立的 `workspace_push`、`workspace_pull`、`workspace_clear` 传入、回收和清理归档；文件操作无需登录交互桌面。另行授权的 `workspace_run` 可在已登录的普通交互环境中执行经审核归档内的 `Experiment.exe`，取回报告并独立校验。无需使用已登录桌面时，另有 `workspace_batch`：以同一来宾身份降低权限，显式使用新建的独立桌面。可先单独授权 `tools_batch_form` 检查该路径。批处理不解锁 Windows，也不是交互任务的自动降级。执行不是文件传输的一部分。需要一次完成桌面线索检查、部署、回收、运行、报告验证和清理时，可用 `operator/project.py`，默认仅预检。
 
 ## 接入模型
 

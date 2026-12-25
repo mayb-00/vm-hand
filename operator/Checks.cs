@@ -55,7 +55,7 @@ namespace VmHand.Operator {
         sealed class AppWorkspace : ITrial,IWorkspace {
             readonly System.Collections.Generic.Dictionary<string,byte[]> items=new System.Collections.Generic.Dictionary<string,byte[]>();
             readonly string report;
-            internal int calls;
+            internal int calls,exit=119;
             internal AppWorkspace(string sha,byte[] archive) {
                 string stem=@"C:\Windows\Temp\vmhand-project01-"+sha.Substring(0,16);
                 items.Add(stem+".zip",archive);report=stem+".report";
@@ -67,7 +67,7 @@ namespace VmHand.Operator {
             public void Remove(string path) { LocalStore.Check(items.Remove(path)); }
             public int RunFixed(string name) {
                 LocalStore.Check(name.EndsWith(".exe") && Exists(name));calls++;
-                items.Add(report,new byte[]{42});return 119;
+                items.Add(report,new byte[]{42});return exit;
             }
         }
         static void TestWorkspace(string folder) {
@@ -84,6 +84,11 @@ namespace VmHand.Operator {
             string delete="workspace-clear"+suffix+":"+LocalStore.Hash(sample);File.Delete(sample);
             LocalStore.Check(Workspace.Valid(delete,"project01-clear") &&
                 Workspace.Exchange(job,folder,delete,Stream.Null,Stream.Null)==53 && job.calls==1);
+            var batch=new AppWorkspace(suffix.Split(':')[2],bytes) { exit=128 };
+            LocalStore.Check(Workspace.Valid("workspace-batch"+suffix,"project01-batch") &&
+                !Workspace.Valid("workspace-batch"+suffix,"project01-run") &&
+                Workspace.Exchange(batch,folder,"workspace-batch"+suffix,Stream.Null,Stream.Null)==56 &&
+                Workspace.Exchange(batch,folder,delete,Stream.Null,Stream.Null)==53 && batch.calls==1);
             var api=new Archive();
             foreach (string step in new string[]{"push","conflict","huge","corrupt","pull","clear"}) {
                 string sub=Path.Combine(folder,"archive-"+step);Directory.CreateDirectory(sub);

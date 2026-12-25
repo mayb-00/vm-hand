@@ -9,7 +9,7 @@ namespace VmHand.Operator {
     internal static class Workspace {
         internal const int Limit=16*1024*1024;
         internal static bool Valid(string verb,string request) {
-            var m=Regex.Match(verb,@"\Aworkspace-(push|pull|clear|run):([a-z][a-z0-9_-]{7,39}):[a-f0-9]{64}(:[a-f0-9]{64})?\z");
+            var m=Regex.Match(verb,@"\Aworkspace-(push|pull|clear|run|batch):([a-z][a-z0-9_-]{7,39}):[a-f0-9]{64}(:[a-f0-9]{64})?\z");
             return m.Success && (!m.Groups[3].Success || m.Groups[1].Value=="clear") &&
                 request==m.Groups[2].Value+"-"+m.Groups[1].Value;
         }
@@ -49,15 +49,18 @@ namespace VmHand.Operator {
             LocalStore.Check(new FileInfo(LocalStore.Local(copy,false)).Length==size &&
                 LocalStore.Hash(copy)==fields[2] && api.Size(remote)==size);
             string report=Path.ChangeExtension(remote,".report");
-            if (fields[0]=="workspace-run") {
+            bool batch=fields[0]=="workspace-batch";
+            if (fields[0]=="workspace-run" || batch) {
                 LocalStore.Check(!api.Exists(report) && api is ITrial);
-                LocalStore.Check(VmHand.Operator.Exchange.ProgramTrial((ITrial)api,folder)==119);
+                int exit=VmHand.Operator.Exchange.ProgramTrial((ITrial)api,folder,batch:batch);
+                if (batch && exit>=86 && exit<=94) { File.Delete(copy);return exit; }
+                LocalStore.Check(exit==(batch ? 128 : 119));
                 string result=Receive(api,report,folder,"report.bin");
                 string again=Receive(api,report,folder,"verify.bin");
                 LocalStore.Check(LocalStore.Hash(result)==LocalStore.Hash(again));
                 using (var file=File.OpenRead(result)) file.CopyTo(output);
                 output.Flush();File.Delete(again);File.Delete(result);File.Delete(copy);
-                return 55;
+                return batch ? 56 : 55;
             }
             if (pull) {
                 using (var file=File.OpenRead(copy)) file.CopyTo(output);

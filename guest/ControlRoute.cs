@@ -20,26 +20,40 @@ namespace VmHand {
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h,uint id,IntPtr w,IntPtr l);
         readonly IntPtr root, choice, submit, result;
         bool used;
+        internal int Diagnostic { get; private set; }
         internal ControlRoute(IntPtr window, IntPtr option, IntPtr apply, IntPtr status) {
             root=window; choice=option; submit=apply; result=status;
         }
-        static bool Match(IntPtr h,string cls,string label) {
+        bool Match(IntPtr h,string cls,string label) {
             uint pid;
             if (h==IntPtr.Zero || GetWindowThreadProcessId(h,out pid)!=GetCurrentThreadId() ||
-                pid!=GetCurrentProcessId() || !IsWindowVisible(h) || !IsWindowEnabled(h)) return false;
+                pid!=GetCurrentProcessId()) { Diagnostic=151;return false; }
+            // IsWindowVisible includes ancestors up to the desktop. An isolated station
+            // can be invisible even with WS_VISIBLE on every window in our own tree.
+            if ((GetWindowLong(h,-16)&0x10000000)==0 || (Environment.UserInteractive && !IsWindowVisible(h))) {
+                Diagnostic=152;return false;
+            }
+            if (!IsWindowEnabled(h)) { Diagnostic=153;return false; }
             var s=new StringBuilder(128);
-            return GetClassName(h,s,s.Capacity)==cls.Length && s.ToString()==cls &&
-                GetWindowText(h,s,s.Capacity)==label.Length && s.ToString()==label;
+            if (GetClassName(h,s,s.Capacity)!=cls.Length || s.ToString()!=cls) { Diagnostic=154;return false; }
+            s.Clear();
+            if (GetWindowText(h,s,s.Capacity)!=label.Length || s.ToString()!=label) { Diagnostic=155;return false; }
+            return true;
         }
         bool State(bool selected,string status) {
-            if (!Match(root,"VMHandLabForm","File check") || GetWindow(root,4)!=IntPtr.Zero ||
-                GetLastActivePopup(root)!=root || choice==submit || choice==result || submit==result) return false;
+            Diagnostic=selected ? (status=="Ready" ? 147 : 148) : 143;
+            if (!Match(root,"VMHandLabForm","File check")) return false;
+            if (GetWindow(root,4)!=IntPtr.Zero) { Diagnostic=156;return false; }
+            if (GetLastActivePopup(root)!=root) { Diagnostic=157;return false; }
+            if (choice==submit || choice==result || submit==result) return false;
+            if (!selected) Diagnostic=144;
             int mask=0;
             for (IntPtr h=GetWindow(root,5);h!=IntPtr.Zero;h=GetWindow(h,2)) {
                 int bit=h==choice ? 1 : h==submit ? 2 : h==result ? 4 : 0;
                 if (bit==0 || (mask & bit)!=0 || GetDlgCtrlID(h)!=200+bit) return false;
                 mask|=bit;
             }
+            if (!selected) Diagnostic=145;
             return mask==7 && Match(choice,"Button","Verify readback") && (GetWindowLong(choice,-16)&15)==3 &&
                 Match(submit,"Button","Run file check") && (GetWindowLong(submit,-16)&15)==0 &&
                 Match(result,"Static",status) && (GetWindowLong(result,-16)&31)==0 &&

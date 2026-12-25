@@ -58,6 +58,8 @@ namespace VmHand {
             Check(clicks == 1);
         }
         static void Protocol() {
+            Check(Batch.Valid("testpack",new string('a',64)) && !Batch.Valid("testpack --x",new string('a',64)) &&
+                  !Batch.Valid("testpack",new string('a',64)+"\n"));
             Check(ConsoleState.Classify(0,0,true)==2 && ConsoleState.Classify(0,1,true)==3);
             Check(ConsoleState.Classify(1,0,false)==1 && ConsoleState.Classify(4,1,true)==0);
             Check(ConsoleState.Classify(1,1,true)==0 && ConsoleState.Classify(0,-1,true)==0);

@@ -6,13 +6,14 @@ from pathlib import Path
 import runpy
 
 from vmhand import workspace
-from vmhand.engine import Engine, append
+from vmhand.engine import Engine, FAILURES, append
 from vmhand.policy import Denied, checked_path, load, require
 
 
-def sequence(key):
+def sequence(key, batch=False):
+    mode = 'workspace_batch' if batch else 'workspace_run'
     return [('tools_inventory', key+'-session'), ('workspace_push', key+'-push'),
-            ('workspace_pull', key+'-pull'), ('workspace_run', key+'-run'), ('workspace_clear', key+'-clear')]
+            ('workspace_pull', key+'-pull'), (mode, workspace.request(key, mode)), ('workspace_clear', key+'-clear')]
 
 
 class Project:
@@ -23,7 +24,8 @@ class Project:
         require(self.cfg and self.cfg.workspace and self.cfg.ticket and len(engine.policy.targets) == 1,
                 'project_scope')
         self.key = self.cfg.workspace
-        self.steps = sequence(self.key)
+        self.batch = 'workspace_batch' in self.target.actions
+        self.steps = sequence(self.key, self.batch)
         require(set(self.target.actions) == {a for a, _ in self.steps}, 'project_scope')
         self.record = workspace.paths(engine.policy, self.target, self.key)[1].with_suffix('.project')
         self.stop = self.record.with_suffix('.stop')
@@ -69,20 +71,24 @@ class Project:
                         require(not os.path.lexists(spent), 'permit_conflict')
                         checked_path(str(ticket)).rename(spent)
                         raise Denied('unclaimed_permit')
+                if not result.get('ok'):
+                    reason = result.get('reason')
+                    if reason in FAILURES.get(action, ()):
+                        append(log, dict(stage='review', request_id=request, reason=reason))
                 require(result.get('ok') and not result.get('prior') and spent.is_file(), 'review_original_request')
                 row = self.engine.receipt(self.vm,request)
                 require(row['action'] == action and row['stage'] == 'verified' and row['scope'] == 'bound'
                         and not row['held'], 'review_original_request')
                 append(log, row)
-                if action == 'tools_inventory':
+                if action == 'tools_inventory' and not self.batch:
                     # A necessary conservative signal, never a substitute for the worker's token/desktop checks.
                     facts = row['inventory']
                     require(facts['explorer'] > 0 and facts['logon_ui'] == 0, 'interactive_session_not_observed')
-                if action in ('workspace_pull','workspace_run'):
+                if action in ('workspace_pull', *workspace.PROGRAMS):
                     require(self.engine.job_result(self.vm,request)['verified'], 'check_result')
             audit = self.engine.reconcile(self.vm,[r for _, r in self.steps])
             require(audit['status'] == 'receipts_verified', 'review_original_request')
-            report = self.engine.job_result(self.vm,self.key+'-run')
+            report = self.engine.job_result(self.vm,self.steps[3][1])
             append(log,dict(stage='complete',report_bytes=report['report_bytes']))
             return dict(audit=audit, report=report)
 

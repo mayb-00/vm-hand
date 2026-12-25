@@ -35,12 +35,20 @@ namespace VmHand {
                 bool window=args.Length==1 && args[0]=="--window";
                 bool form=args.Length==1 && args[0]=="--form";
                 bool project=args.Length==3 && args[0]=="--project";
+                bool diagnose=args.Length==1 && args[0]=="--batch-test";
+                bool testChild=args.Length==2 && args[0]=="--batch-test-child";
+                bool batch=args.Length==3 && args[0]=="--batch";
+                bool child=args.Length==4 && args[0]=="--batch-child";
                 bool session=args.Length==1 && args[0]=="--console-state";
-                if ((!window && !form && !project && !session && args.Length!=0) || !Environment.Is64BitProcess ||
+                if ((!window && !form && !project && !session && !diagnose && !testChild && !batch && !child && args.Length!=0) || !Environment.Is64BitProcess ||
                     Registry.GetValue(bios,"SystemManufacturer","") as string!="VMware, Inc." ||
                     !((Registry.GetValue(bios,"SystemProductName","") as string)??"").StartsWith("VMware",StringComparison.OrdinalIgnoreCase)) return 80;
                 using (var me=WindowsIdentity.GetCurrent()) {
                     if (session) return ConsoleState.Observe(me);
+                    if (diagnose) return Batch.Launch(me,null,null,true);
+                    if (testChild) return Batch.Child(me,null,null,args[1],true);
+                    if (batch) return Batch.Launch(me,args[1],args[2]);
+                    if (child) return Batch.Child(me,args[1],args[2],args[3]);
                     if (me.IsSystem || me.IsAnonymous || new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator)) return 81;
                 }
                 if (!Environment.UserInteractive || Vitals.Desktop()!='Y') return 83;

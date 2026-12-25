@@ -27,6 +27,8 @@ namespace VmHand {
         static IntPtr root,choice,submit,status;
         static Action task;
         static int attempts;
+        internal static int Diagnostic { get; private set; }
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int command);
         static IntPtr Proc(IntPtr h,uint msg,IntPtr w,IntPtr l) {
             if (msg==0x111 && h==root && l==submit && w==(IntPtr)202 && IsDlgButtonChecked(root,201)==1) {
                 try {
@@ -43,11 +45,14 @@ namespace VmHand {
             return Exercise(work,0);
         }
         internal static bool Exercise(Action work,int fault) {
+            Diagnostic=140;
             var wc=new WindowClass {name="VMHandLabForm",proc=callback,instance=GetModuleHandle(null)};
             if (root==IntPtr.Zero && RegisterClass(ref wc)==0) return false;
+            Diagnostic=141;
             root=CreateWindowEx(0,wc.name,"File check",0x10c00000,0,0,360,230,IntPtr.Zero,IntPtr.Zero,wc.instance,IntPtr.Zero);
             if (root==IntPtr.Zero) return false;
             bool ok=false;
+            Diagnostic=142;
             try {
                 choice=CreateWindowEx(0,"Button","Verify readback",0x50000003,10,10,210,28,root,(IntPtr)201,IntPtr.Zero,IntPtr.Zero);
                 submit=CreateWindowEx(0,"Button","Run file check",0x50000000,10,50,210,28,root,(IntPtr)202,IntPtr.Zero,IntPtr.Zero);
@@ -55,6 +60,8 @@ namespace VmHand {
 #if FIXTURE
                 if (fault==1) CreateWindowEx(0,"Button","Run file check",0x50000000,10,130,210,28,root,(IntPtr)202,IntPtr.Zero,IntPtr.Zero);
 #endif
+                if (choice==IntPtr.Zero || submit==IntPtr.Zero || status==IntPtr.Zero) return false;
+                ShowWindow(root,4); // SW_SHOWNOACTIVATE, this fixture's private desktop only
                 var route=new ControlRoute(root,choice,submit,status);
                 int step=0; attempts=0; task=work;
                 Func<bool> guard=delegate {
@@ -66,11 +73,12 @@ namespace VmHand {
                     return true;
                 };
                 bool verified=route.Run(guard);
+                Diagnostic=verified ? 149 : route.Diagnostic;
                 ok=!route.Run(guard) && verified && attempts==1 && step==3;
 
             } finally {
                 task=null;
-                if (!DestroyWindow(root)) ok=false;
+                if (!DestroyWindow(root)) { Diagnostic=150;ok=false; }
 
             }
             return ok;

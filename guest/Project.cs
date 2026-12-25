@@ -44,7 +44,7 @@ namespace VmHand {
             }
             return true;
         }
-        internal static void Execute(byte[] data,string checksum,string parent,string output) {
+        internal static void Execute(byte[] data,string checksum,string parent,string output,string desktop=null) {
             Check(data.Length<=Limit && Hash(data)==checksum && !File.Exists(output) && !Directory.Exists(output));
             string root=Path.Combine(parent,"vhw-"+Guid.NewGuid().ToString("N"));
             string program=Path.Combine(root,"Experiment.exe"),report=Path.Combine(root,"report.bin");
@@ -75,8 +75,11 @@ namespace VmHand {
                 }
             }
             Check(files.ContainsKey(program) && Hash(Read(program,Limit))==files[program]);
-            var start=new ProcessStartInfo(program) { WorkingDirectory=root,UseShellExecute=false };
-            using (var child=Process.Start(start)) Check(child!=null && child.WaitForExit(45000) && child.ExitCode==0);
+            if (desktop!=null) Check(Batch.Execute(program,root,desktop));
+            else {
+                var start=new ProcessStartInfo(program) { WorkingDirectory=root,UseShellExecute=false };
+                using (var child=Process.Start(start)) Check(child!=null && child.WaitForExit(45000) && child.ExitCode==0);
+            }
             byte[] result=Read(report,ResultLimit);
             foreach (var item in files) {
                 Local(item.Key);
@@ -90,10 +93,20 @@ namespace VmHand {
             foreach (var path in files.Keys) File.Delete(path);
             dirs.Reverse();foreach (var dir in dirs) Directory.Delete(dir,false);
         }
-        internal static int Run(string key,string checksum) {
-            Check(Regex.IsMatch(key,@"\A[a-z][a-z0-9_-]{7,39}\z") && Regex.IsMatch(checksum,@"\A[a-f0-9]{64}\z"));
-            string stem=@"C:\Windows\Temp\vmhand-"+key+"-"+checksum.Substring(0,16);
-            Execute(Read(stem+".zip",Limit),checksum,Path.GetTempPath(),stem+".report");
+        static string Stem(string key,string checksum) {
+            Check(Batch.Valid(key,checksum));
+            return @"C:\Windows\Temp\vmhand-"+key+"-"+checksum.Substring(0,16);
+        }
+        internal static byte[] Input(string key,string checksum) {
+            var bytes=Read(Stem(key,checksum)+".zip",Limit);
+            Check(Hash(bytes)==checksum);
+            return bytes;
+        }
+        internal static int Run(string key,string checksum,string desktop=null) {
+            string stem=Stem(key,checksum);
+            if (desktop!=null) Check(typeof(Project).Assembly.Location==@"C:\Windows\Temp\"+desktop+".exe");
+            string source=desktop==null ? stem+".zip" : Path.ChangeExtension(typeof(Project).Assembly.Location,".zip");
+            Execute(Read(source,Limit),checksum,Path.GetTempPath(),stem+".report",desktop);
             return 119;
         }
     }

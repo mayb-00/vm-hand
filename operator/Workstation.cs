@@ -41,9 +41,11 @@ namespace VmHand.Operator {
         sealed class Transfer : ITrial, IWorkspace {
             readonly int vm;
             static readonly IntPtr Null=IntPtr.Zero;
-            readonly bool window,form,session;
+            readonly bool window,form,session,test;
             readonly string project;
-            internal Transfer(int handle,bool observe=false,bool controls=false,string run=null,bool sessionProbe=false) {
+            internal Transfer(int handle,bool observe=false,bool controls=false,string run=null,bool sessionProbe=false,bool batchTest=false) {
+                LocalStore.Check(!batchTest || (!sessionProbe && !observe && !controls && run==null));
+                test=batchTest;
                 LocalStore.Check(!sessionProbe || (!observe && !controls && run==null));
                 project=run;session=sessionProbe;
                 LocalStore.Check(!(observe && controls));
@@ -66,14 +68,15 @@ namespace VmHand.Operator {
                 if (window) {
                     using (var signal=Console.OpenStandardOutput()) { signal.WriteByte(83);signal.Flush(); }
                 }
-                byte[] args=session ? PathBytes("--console-state") : window ? PathBytes("--window") : form ? PathBytes("--form") : null;
+                byte[] args=test ? PathBytes("--batch-test") : session ? PathBytes("--console-state") : window ? PathBytes("--window") : form ? PathBytes("--form") : null;
                 if (project!=null) {
                     string[] spec=project.Split(':');
-                    LocalStore.Check(spec[0]=="workspace-run" && Workspace.Valid(project,spec[1]+"-run"));
-                    args=PathBytes("--project "+spec[1]+" "+spec[2]);
+                    bool batch=spec[0]=="workspace-batch";
+                    LocalStore.Check((batch || spec[0]=="workspace-run") && Workspace.Valid(project,spec[1]+"-"+spec[0].Substring(10)));
+                    args=PathBytes((batch ? "--batch " : "--project ")+spec[1]+" "+spec[2]);
                 }
                 int job=VixVM_RunProgramInGuest(vm,PathBytes(name),args,0,0,Null,Null);
-                return Finish(job,-2,window ? 1000000 : project!=null ? 75000 : 18000);
+                return Finish(job,-2,window ? 1000000 : project!=null || test ? 75000 : 18000);
             }
             public void Remove(string name) { Finish(VixVM_DeleteFileInGuest(vm,PathBytes(name),Null,Null),0); }
         }
@@ -148,7 +151,7 @@ namespace VmHand.Operator {
                 }
             });
         }
-        internal int CheckGuest(byte[] secret, byte[] pair, string trialFolder=null, bool program=false, bool window=false, bool form=false, string workspace=null, bool inventory=false, bool session=false) {
+        internal int CheckGuest(byte[] secret, byte[] pair, string trialFolder=null, bool program=false, bool window=false, bool form=false, string workspace=null, bool inventory=false, bool session=false, bool batchTest=false) {
             int result=0;
             int cut=Array.IndexOf(pair,(byte)10);
             LocalStore.Check(cut>0 && cut<=128 && cut<pair.Length-2 && pair[pair.Length-1]==0);
@@ -160,15 +163,17 @@ namespace VmHand.Operator {
                     if (trialFolder!=null) Finish(VixVM_WaitForToolsInGuest(handle,12,IntPtr.Zero,IntPtr.Zero),0);
                     // A Tools service session is not the signed-in user's desktop. Never fall back.
                     bool project=workspace!=null && workspace.StartsWith("workspace-run:",StringComparison.Ordinal);
+                    bool batch=workspace!=null && workspace.StartsWith("workspace-batch:",StringComparison.Ordinal);
                     const int RequireInteractiveEnvironment=0x08;
                     Finish(VixVM_LoginInGuest(handle,user,IntPtr.Add(pin.AddrOfPinnedObject(),cut+1),
                         program || project ? RequireInteractiveEnvironment : 0,IntPtr.Zero,IntPtr.Zero),0);
                     try {
-                        if (session) result=Exchange.ProgramTrial(new Transfer(handle,sessionProbe:true),trialFolder,true);
+                        if (batchTest) result=Exchange.ProgramTrial(new Transfer(handle,batchTest:true),trialFolder,diagnostic:true);
+                        else if (session) result=Exchange.ProgramTrial(new Transfer(handle,sessionProbe:true),trialFolder,true);
                         else if (inventory) result=Finish(VixVM_ListProcessesInGuest(handle,0,IntPtr.Zero,IntPtr.Zero),-4,18000,handle);
                         else if (workspace!=null) {
                             using (var input=Console.OpenStandardInput()) using (var output=Console.OpenStandardOutput())
-                                result=Workspace.Exchange(new Transfer(handle,run:project ? workspace : null),trialFolder,workspace,input,output);
+                                result=Workspace.Exchange(new Transfer(handle,run:project || batch ? workspace : null),trialFolder,workspace,input,output);
                         } else if (program) result=Exchange.ProgramTrial(new Transfer(handle,window,form),trialFolder);
                         else if (trialFolder!=null) Exchange.Run(new Transfer(handle),trialFolder);
                     } finally { Finish(VixVM_LogoutFromGuest(handle,IntPtr.Zero,IntPtr.Zero),0); }

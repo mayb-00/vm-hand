@@ -223,10 +223,12 @@ baseline = 2
         self.assertTrue(self.engine.call('job_result',vm='test',request_id='project01-run')['verified'])
         self.assertEqual(self.process.call_count,4)
 
-    def project_fixture(self, desktop):
+    def project_fixture(self, desktop, batch=False):
         import io
         self.prepare_workspace(program=True)
         text = self.cfg.read_text(encoding='utf8').replace('["workspace_push"', '["tools_inventory","workspace_push"')
+        if batch:
+            text = text.replace('workspace_run', 'workspace_batch')
         self.cfg.write_text(text, encoding='utf8')
         self.engine.policy = self.engine.backend.policy = load(self.cfg)
         self.engine.backend.status.return_value = dict(power='running',host_available_mib=4500)
@@ -242,11 +244,11 @@ baseline = 2
                 self.process.return_value.stdout=io.BytesIO(b'VHI1 2 4096 80 1 0 1 0 1\n' if desktop else b'VHI1 2 4096 80 0 1 1 0 0\n')
             if verb=='workspace-push':
                 self.archive=kwargs['stdin'].read()
-            if verb in ('workspace-pull','workspace-run'):
+            if verb in ('workspace-pull','workspace-run','workspace-batch'):
                 kwargs['stdout'].write(self.archive if verb=='workspace-pull' else b'published')
                 kwargs['stdout'].flush()
             self.process.return_value.wait.return_value={'guest-inventory':54,'workspace-push':51,
-                'workspace-pull':52,'workspace-run':55,'workspace-clear':53}[verb]
+                'workspace-pull':52,'workspace-run':55,'workspace-batch':56,'workspace-clear':53}[verb]
             return self.process.return_value
         self.process.side_effect=execute
         return project,issue
@@ -263,6 +265,20 @@ baseline = 2
         with self.assertRaisesRegex(Denied,'project_already_reserved'):
             project.run(project.cfg.workspace_hash,issue)
         self.assertEqual(self.process.call_count,5)
+
+    def test_explicit_batch_has_distinct_approval_and_proof(self):
+        from vmhand import workspace
+        project, issue = self.project_fixture(False, batch=True)
+        result = project.run(project.cfg.workspace_hash, issue)
+        self.assertEqual(result['report']['request_id'], 'project01-batch')
+        self.assertEqual(result['audit']['verified'], 5)
+        self.assertEqual(self.process.call_count, 5)
+        with self.assertRaisesRegex(Denied, 'report_mismatch'):
+            workspace.report(self.engine.policy, project.target, project.key, action='workspace_run')
+        text = self.cfg.read_text(encoding='utf8').replace('"workspace_batch"', '"workspace_run","workspace_batch"')
+        self.cfg.write_text(text, encoding='utf8')
+        with self.assertRaisesRegex(Denied, 'ambiguous_execution_mode'):
+            load(self.cfg)
 
     def test_login_screen_stops_before_upload(self):
         project,issue=self.project_fixture(False)
@@ -327,6 +343,37 @@ baseline = 2
         path, _ = fresh.paths('test', 'session01')
         path.write_bytes(path.read_bytes().replace(b'locked', b'unlocked'))
         self.assertFalse(fresh.call('receipt', vm='test', request_id='session01')['ok'])
+        self.process.assert_called_once()
+
+    def test_batch_form_is_distinct_from_desktop_form(self):
+        cfg = self.text.replace('tools_trial', 'tools_batch_form')
+        self.cfg.write_text(cfg, encoding='utf8')
+        with self.assertRaisesRegex(Denied, 'batch_requires_ticket'):
+            load(self.cfg)
+        self.cfg.write_text(cfg+'ticket=true\n', encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        self.process.return_value.wait.return_value = 128
+        result = self.engine.call('apply', vm='test', action='tools_batch_form', request_id='limited01')
+        self.assertEqual(result['stage'], 'verified')
+        self.assertEqual(self.process.call_args.args[0][1], 'guest-batch-test')
+        self.process.return_value.wait.return_value = 118
+        self.assertFalse(self.engine.call('apply', vm='test', action='tools_batch_form', request_id='limited02')['ok'])
+
+    def test_batch_refusal_survives_disconnect_and_cannot_be_rewritten(self):
+        cfg = self.text.replace('tools_trial', 'tools_batch_form')+'ticket=true\n'
+        self.cfg.write_text(cfg, encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        self.process.return_value.wait.return_value = 93
+        result = self.engine.call('apply', vm='test', action='tools_batch_form', request_id='refused01')
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['failure'], 'batch_check_93')
+        self.assertTrue(result['held'])
+        self.cfg.write_text(self.text, encoding='utf8')
+        reader = Engine(load(self.cfg))
+        self.assertEqual(reader.receipt('test','refused01')['failure'], 'batch_check_93')
+        journal, _ = reader.paths('test', 'refused01')
+        journal.write_bytes(journal.read_bytes().replace(b'batch_check_93', b'batch_check_92'))
+        self.assertFalse(reader.call('receipt', vm='test', request_id='refused01')['ok'])
         self.process.assert_called_once()
 
     def test_private_form_rejects_generic_trial_success(self):

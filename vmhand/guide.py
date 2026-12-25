@@ -22,7 +22,7 @@ def suggest(engine, vm, goal, request_id=None):
         except Denied as exc:
             return step('review', str(exc))
         result['receipt'] = prior
-        if prior['action'] in ('workspace_pull', 'workspace_run') and prior['stage'] == 'verified':
+        if prior['action'] in ('workspace_pull', 'workspace_run', 'workspace_batch') and prior['stage'] == 'verified':
             return step('review' if prior['held'] else 'check', 'verify_local_archive', 'job_result', request_id=request_id)
         if prior['action'] in ('file_trial', 'file_sample') and target.pipe and prior['stage'] in ('verified', 'dispatched', 'unconfirmed'):
             return step('review' if prior['held'] else 'check', 'verify_result_only', 'job_result', request_id=request_id)
@@ -72,7 +72,7 @@ def suggest(engine, vm, goal, request_id=None):
     if action in ('tools_trial', 'tools_window', 'tools_form'):
         result['prerequisite'] = ('interactive_desktop_and_operator_ticket' if target.broker and target.broker.ticket
                                   else 'interactive_desktop_and_local_confirmation')
-    if action in ('tools_transfer', 'tools_inventory', 'tools_session'):
+    if action in ('tools_transfer', 'tools_inventory', 'tools_session', 'tools_batch_form'):
         result['prerequisite'] = ('tools_and_operator_ticket' if target.broker and target.broker.ticket
                                   else 'tools_and_local_confirmation')
     if action in ('link_up', 'link_down'):
@@ -81,6 +81,7 @@ def suggest(engine, vm, goal, request_id=None):
     if action in WORKSPACE_ACTIONS:
         from .workspace import request
         result['prerequisite'] = ('approved_project_and_interactive_desktop' if action == 'workspace_run'
+                                  else 'approved_project_and_limited_batch' if action == 'workspace_batch'
                                   else 'staged_archive_and_operator_ticket')
         result['request_id'] = request(target.broker.workspace, action)
         if engine.paths(vm, result['request_id'])[0].exists():

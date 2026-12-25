@@ -10,10 +10,10 @@ from .workstation import Workstation, available_mib, recent_tools
 
 GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified',
          'file_sample': 'registered_sample_verified',
-         'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified',
+         'tools_batch_form': 'limited_private_form_verified', 'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified',
          'tools_inventory': 'guest_counts_collected', 'tools_session': 'console_sample_collected',
          'tools_transfer': 'tools_file_roundtrip_verified', 'tools_form': 'private_form_verified',
-         'workspace_run': 'project_report_collected',
+         'workspace_run': 'project_report_collected', 'workspace_batch': 'batch_report_collected',
          'workspace_push': 'archive_published', 'workspace_pull': 'archive_collected',
          'workspace_clear': 'collected_archive_removed',
          'link_up': 'adapter_connected', 'link_down': 'adapter_disconnected'}
@@ -76,6 +76,17 @@ def binding(target, request_id, action):
 
 
 REPORTS = {'tools_session': 'session', 'tools_window': 'window', 'tools_inventory': 'inventory'}
+
+
+BATCH_PHASES = ('environment', 'level', 'reduction', 'start', 'wait', 'exit', 'desktop', 'token', 'project')
+FAILURES = {
+    'workspace_batch': {'batch_' + phase + '_unconfirmed' for phase in BATCH_PHASES} | {'workspace_unconfirmed'},
+    'tools_batch_form': {'batch_check_' + str(code) for code in (*range(86, 95), *range(132, 158))},
+}
+
+
+def failure_digest(scope, failure):
+    return hashlib.sha256(('failure1\0' + scope + '\0' + failure).encode('ascii')).hexdigest()
 
 
 def report_digest(scope, field, report):
@@ -182,10 +193,11 @@ class Engine:
         self.policy.current()
         target = self.policy.target(vm)
         prior = self.receipt(vm, request_id)
-        if prior['action'] == 'workspace_run':
+        if prior['action'] in workspace.PROGRAMS:
+            suffix = '-' + prior['action'].split('_')[1]
             require(not cross_check and prior['stage'] == 'verified' and prior['scope'] == 'bound'
-                    and request_id.endswith('-run'), 'no_job_result')
-            summary, _ = workspace.report(self.policy, target, request_id[:-4])
+                    and request_id.endswith(suffix), 'no_job_result')
+            summary, _ = workspace.report(self.policy, target, request_id[:-len(suffix)], action=prior['action'])
             return dict(**prior, **summary, source='local', verified=True)
         if prior['action'] == 'workspace_pull':
             require(not cross_check and prior['stage'] == 'verified' and prior['scope'] == 'bound'
@@ -331,6 +343,12 @@ class Engine:
                 require(isinstance(records[0]['binding'], str) and records[-1].pop('checksum', None) ==
                         report_digest(records[0]['binding'], field, report), 'receipt_mismatch')
                 summary[field] = report
+        if len(records) == 3 and records[-1].get('stage') == 'unconfirmed' and 'failure' in records[-1]:
+            reason = records[-1].pop('failure')
+            scope = records[0].get('binding')
+            require(isinstance(reason, str) and reason in FAILURES.get(action, ()) and isinstance(scope, str) and
+                    records[-1].pop('checksum', None) == failure_digest(scope, reason), 'invalid_receipt')
+            summary['failure'] = reason
         scoped = 'binding' in records[0]
         first = {'action', 'stage', 'binding'} if scoped else {'action', 'stage'}
         require(set(records[0]) == first and all(set(r) == {'stage'} for r in records[1:]), 'invalid_receipt')
@@ -411,8 +429,11 @@ class Engine:
                         terminal['checksum'] = report_digest(scope, field, report)
                     append(out, terminal)
                     verified = True
-                except Exception:
-                    append(out, dict(stage='unconfirmed' if dispatched else 'blocked'))
+                except Exception as exc:
+                    terminal = dict(stage='unconfirmed' if dispatched else 'blocked')
+                    if dispatched and isinstance(exc, Denied) and str(exc) in FAILURES.get(action, ()):
+                        terminal.update(failure=str(exc), checksum=failure_digest(scope, str(exc)))
+                    append(out, terminal)
                     raise
         finally:
             if verified or not dispatched:

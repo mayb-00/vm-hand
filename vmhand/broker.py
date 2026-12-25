@@ -55,7 +55,7 @@ def observe_window(child, backend, vm):
 
 def exchange(backend, vm, action, token, app, dll):
     from contextlib import ExitStack
-    from .engine import Engine
+    from .engine import BATCH_PHASES, Engine
     import os
     policy = backend.policy
     _, verb, source, copy = workspace.prepare(Engine(policy, backend), vm, action, token)
@@ -65,7 +65,7 @@ def exchange(backend, vm, action, token, app, dll):
     require(ticket.is_file() and not os.path.lexists(spent), 'operator_ticket_required')
     with ExitStack() as stack:
         stdin = stack.enter_context(source.open('rb')) if action == 'workspace_push' else subprocess.DEVNULL
-        collect = action in ('workspace_pull', 'workspace_run')
+        collect = action in ('workspace_pull', *workspace.PROGRAMS)
         stdout = stack.enter_context(copy.open('xb')) if collect else subprocess.DEVNULL
         policy.current()
         child = subprocess.Popen([app, verb, vm.vmx, cfg.vault, dll, cfg.vix_hash, token], cwd=app.parent,
@@ -74,7 +74,10 @@ def exchange(backend, vm, action, token, app, dll):
             code = child.wait(timeout=200)
         except subprocess.TimeoutExpired:
             raise Denied('operator_pending') from None
-        expected = {'workspace_push':51, 'workspace_pull':52, 'workspace_clear':53, 'workspace_run':55}
+        expected = {'workspace_push':51, 'workspace_pull':52, 'workspace_clear':53, 'workspace_run':55, 'workspace_batch':56}
+        if action == 'workspace_batch' and 86 <= code <= 94:
+            phase = BATCH_PHASES[code-86]
+            raise Denied('batch_' + phase + '_unconfirmed')
         require(code == expected[action] and spent.is_file() and not ticket.exists(),
                 'workspace_unconfirmed')
         if collect:
@@ -82,8 +85,8 @@ def exchange(backend, vm, action, token, app, dll):
     review(backend, vm, action)
     _, sha = workspace.verify(policy, vm, cfg.workspace, returned=action != 'workspace_push')
     require(sha == cfg.workspace_hash, 'workspace_mismatch')
-    if action == 'workspace_run':
-        workspace.report(policy, vm, cfg.workspace, create=True)
+    if action in workspace.PROGRAMS:
+        workspace.report(policy, vm, cfg.workspace, create=True, action=action)
 
 
 def run(backend, vm, action='tools_trial', request_id=None):
@@ -95,7 +98,7 @@ def run(backend, vm, action='tools_trial', request_id=None):
     if action in workspace.STEPS:
         require(isinstance(request_id, str) and TOKEN.fullmatch(request_id), 'invalid_request_id')
         return exchange(backend, vm, action, request_id, app, dll)
-    verb = {'tools_session': 'guest-session', 'tools_inventory': 'guest-inventory', 'tools_window': 'guest-window', 'tools_trial': 'guest-trial',
+    verb = {'tools_batch_form': 'guest-batch-test', 'tools_session': 'guest-session', 'tools_inventory': 'guest-inventory', 'tools_window': 'guest-window', 'tools_trial': 'guest-trial',
             'tools_transfer': 'guest-transfer', 'tools_form': 'guest-form'}[action]
     args = [app, verb, vm.vmx, vm.broker.vault, dll, vm.broker.vix_hash]
     if vm.broker.ticket:
@@ -120,7 +123,9 @@ def run(backend, vm, action='tools_trial', request_id=None):
             report = inventory.parse(pipe.read(128))
     if action == 'tools_session':
         report = inventory.session(code)
-    expected = {'tools_session': range(120, 128), 'tools_inventory': (54,), 'tools_transfer': (31,), 'tools_form': (118,)}.get(action, (115, 116, 117))
+    if action == 'tools_batch_form' and code in (*range(86, 95), *range(132, 158)):
+        raise Denied('batch_check_' + str(code))
+    expected = {'tools_batch_form': (128,), 'tools_session': range(120, 128), 'tools_inventory': (54,), 'tools_transfer': (31,), 'tools_form': (118,)}.get(action, (115, 116, 117))
     require(code in expected, 'trial_not_verified')
     if window:
         require(report and report['status'] == 'window_covered', 'window_not_verified')

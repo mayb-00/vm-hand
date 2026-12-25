@@ -10,7 +10,7 @@ from vmhand.policy import checked_path, digest, load, require
 from vmhand.setup import verify_publisher
 
 
-VERBS = {'tools_session': 'guest-session', 'tools_form': 'guest-form', 'tools_inventory': 'guest-inventory', 'tools_trial': 'guest-trial', 'tools_window': 'guest-window', 'tools_transfer': 'guest-transfer'}
+VERBS = {'tools_batch_form': 'guest-batch-test', 'tools_session': 'guest-session', 'tools_form': 'guest-form', 'tools_inventory': 'guest-inventory', 'tools_trial': 'guest-trial', 'tools_window': 'guest-window', 'tools_transfer': 'guest-transfer'}
 
 
 def issue(engine, vm, action, request_id):

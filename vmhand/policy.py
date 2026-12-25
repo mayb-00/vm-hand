@@ -8,8 +8,8 @@ import tomllib
 
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
-WORKSPACE_ACTIONS = ('workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run')
-BROKER_ACTIONS = ('tools_session', 'tools_inventory', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', *WORKSPACE_ACTIONS)
+WORKSPACE_ACTIONS = ('workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run', 'workspace_batch')
+BROKER_ACTIONS = ('tools_batch_form', 'tools_session', 'tools_inventory', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', *WORKSPACE_ACTIONS)
 ACTIONS = ('start', 'desktop_start', 'desktop_resume', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down')
 
 
@@ -127,12 +127,14 @@ def load(path):
             required = {'helper', 'vault', 'helper_hash', 'vix_hash', 'baseline'}
             require(isinstance(b, dict))
             if set(WORKSPACE_ACTIONS).intersection(acts):
+                require(not {'workspace_run', 'workspace_batch'}.issubset(acts), 'ambiguous_execution_mode')
                 required.update(('workspace', 'workspace_hash'))
                 key, sha = b.get('workspace'), b.get('workspace_hash')
                 require(b.get('ticket') is True and isinstance(key, str) and TOKEN.fullmatch(key) and
                         len(key) <= 40 and isinstance(sha, str) and re.fullmatch('[a-f0-9]{64}', sha))
             require(set(b) - {'ticket'} == required)
             require(type(b.get('ticket', False)) is bool)
+            require('tools_batch_form' not in acts or b.get('ticket') is True, 'batch_requires_ticket')
             require('tools_session' not in acts or b.get('ticket') is True, 'session_requires_ticket')
             require('tools_inventory' not in acts or b.get('ticket') is True, 'inventory_requires_ticket')
             helper = checked_path(b['helper'])
