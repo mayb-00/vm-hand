@@ -87,6 +87,11 @@ namespace VmHand {
         }
         static int Main(string[] args) {
             if (args.Length == 0) {
+                string challenge="VU1 "+new string('a',32);
+                Check(IdentityOnce.Reply(challenge,@"LAB\demo", "LAB")==challenge+" TEFCXGRlbW8=");
+                Check(IdentityOnce.Reply(challenge,@"OTHER\demo", "LAB")==null);
+                Check(IdentityOnce.Reply(challenge,"LAB\\test\n", "LAB")==null);
+                Check(IdentityOnce.Reply(challenge+"1",@"LAB\demo", "LAB")==null);
                 int calls = 0;
                 Func<uint,uint> simulate = delegate(uint flags) {
                     calls++;

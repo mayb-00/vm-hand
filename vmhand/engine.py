@@ -77,7 +77,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'guest_ping', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -130,14 +130,21 @@ class Engine:
                              if (action not in GUEST and action != 'desktop_shutdown') or target.pipe}
         return status
 
+    def guest_ping(self, vm):
+        target = self._guest_target(vm)
+        return self.backend.guest_panel(target, ping_only=True)
+
     def guest_panel(self, vm):
+        return self.backend.guest_panel(self._guest_target(vm))
+
+    def _guest_target(self, vm):
         self.policy.current()
         target = self.policy.target(vm)
         require(target.pipe, 'panel_disabled')
         status = self.inspect(vm)
         require(not status['held'], 'operator_review_required')
         require(status['power'] == 'running', 'wrong_power_state')
-        return self.backend.guest_panel(target)
+        return target
 
     def job_result(self, vm, request_id, *, cross_check=False):
         from .results import TrialRecord

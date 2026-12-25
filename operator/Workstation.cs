@@ -26,6 +26,8 @@ namespace VmHand.Operator {
         [DllImport(Lib)] static extern ulong VixVM_GetRootSnapshot(int vm,int index,out int snapshot);
         [DllImport(Lib)] static extern ulong VixSnapshot_GetNumChildren(int snapshot,out int count);
         [DllImport(Lib)] static extern ulong VixSnapshot_GetChild(int snapshot,int index,out int child);
+        [DllImport(Lib)] static extern int VixVM_LoginInGuest(int vm,byte[] user,IntPtr password,int flags,IntPtr callback,IntPtr data);
+        [DllImport(Lib)] static extern int VixVM_LogoutFromGuest(int vm,IntPtr callback,IntPtr data);
         int host;
         readonly byte[] vmx;
         internal Workstation(string dll,string hash,string path) {
@@ -48,6 +50,7 @@ namespace VmHand.Operator {
                 }
                 int result;
                 LocalStore.Check(VixJob_GetError(job)==0);
+                if (kind==0) return 0;
                 LocalStore.Check(VixJob_Wait(job,3010,out result,0)==0 && result!=0 && Vix_GetHandleType(result)==kind);
                 return result;
             } finally { Vix_ReleaseHandle(job); }
@@ -69,7 +72,20 @@ namespace VmHand.Operator {
             return total;
         }
         internal int Power(byte[] secret) { return Query(secret,false); }
-        internal int Query(byte[] secret,bool facts) {
+        internal void CheckGuest(byte[] secret, byte[] pair) {
+            int cut=Array.IndexOf(pair,(byte)10);
+            LocalStore.Check(cut>0 && cut<=128 && cut<pair.Length-2 && pair[pair.Length-1]==0);
+            byte[] user=new byte[cut+1];
+            Buffer.BlockCopy(pair,0,user,0,cut);
+            var pin=GCHandle.Alloc(pair,GCHandleType.Pinned);
+            try {
+                Query(secret,false,delegate(int handle) {
+                    Finish(VixVM_LoginInGuest(handle,user,IntPtr.Add(pin.AddrOfPinnedObject(),cut+1),0,IntPtr.Zero,IntPtr.Zero),0);
+                    Finish(VixVM_LogoutFromGuest(handle,IntPtr.Zero,IntPtr.Zero),0);
+                });
+            } finally { pin.Free(); Array.Clear(user,0,user.Length); }
+        }
+        internal int Query(byte[] secret,bool facts,Action<int> check=null) {
             int props=0,vm=0;
             var pin=GCHandle.Alloc(secret,GCHandleType.Pinned);
             try {
@@ -77,6 +93,10 @@ namespace VmHand.Operator {
                 vm=Finish(VixHost_OpenVM(host,vmx,0,props,IntPtr.Zero,IntPtr.Zero),3);
                 int power;
                 LocalStore.Check(Vix_GetProperties(vm,129,out power,0)==0 && power!=0);
+                if (check!=null) {
+                    LocalStore.Check((power & 8)!=0);
+                    check(vm);
+                }
                 if (!facts) return power;
                 int tools,after;
                 LocalStore.Check(Vix_GetProperties(vm,152,out tools,0)==0);

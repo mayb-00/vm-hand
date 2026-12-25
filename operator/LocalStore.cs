@@ -26,7 +26,7 @@ namespace VmHand.Operator {
             using (var sha = SHA256.Create()) using (var stream = File.OpenRead(Local(path,false)))
                 return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
         }
-        internal LocalStore(string root, string vmx, bool create) {
+        internal LocalStore(string root, string vmx, bool create, bool guest=false) {
             Check(Path.GetFullPath(root) == root);
             Local(Path.GetDirectoryName(root),true);
             if (!Directory.Exists(root)) {
@@ -41,7 +41,7 @@ namespace VmHand.Operator {
             Local(root,true);
             Verify(Directory.GetAccessControl(root));
             using (var sha=SHA256.Create()) scope = sha.ComputeHash(Encoding.UTF8.GetBytes(
-                "VMHand/v1/vmware\0" + Environment.MachineName + "\0" + Local(vmx,false).ToUpperInvariant()));
+                (guest ? "VMHand/v1/guest\0" : "VMHand/v1/vmware\0") + Environment.MachineName + "\0" + Local(vmx,false).ToUpperInvariant()));
             file = Path.Combine(root, BitConverter.ToString(scope,0,16).Replace("-","") + ".dpapi");
         }
         void Verify(FileSystemSecurity acl) {
@@ -64,7 +64,7 @@ namespace VmHand.Operator {
                 Check(f.Read(blob,0,blob.Length)==blob.Length);
             }
             byte[] clear=ProtectedData.Unprotect(blob,scope,DataProtectionScope.CurrentUser);
-            if (clear.Length < 2 || clear.Length > 1025 || Array.IndexOf(clear,(byte)0) != clear.Length-1) {
+            if (clear.Length < 2 || clear.Length > 1280 || Array.IndexOf(clear,(byte)0) != clear.Length-1) {
                 Array.Clear(clear,0,clear.Length); throw new InvalidDataException();
             }
             return clear;

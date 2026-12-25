@@ -36,6 +36,14 @@ namespace VmHand.Operator {
                 LocalStore.Check(Encoding.UTF8.GetString(copy)==text+"\0");
                 Array.Clear(copy,0,copy.Length);Array.Clear(bytes,0,bytes.Length);
             }
+            var guest=new LocalStore(root,vm,false,true);
+            LocalStore.Check(!guest.Exists());
+            var pair=Encoding.UTF8.GetBytes("LAB\\fixture\n"+text+"\0");
+            guest.Save(pair);
+            LocalStore.Check(guest.Exists() && store.Exists());
+            guest.Forget();
+            LocalStore.Check(!guest.Exists() && store.Exists());
+            Array.Clear(pair,0,pair.Length);
             string file=Directory.GetFiles(root)[0];
             byte[] body=File.ReadAllBytes(file);
             LocalStore.Check(!Encoding.UTF8.GetString(body).Contains(text));

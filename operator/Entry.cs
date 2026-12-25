@@ -55,9 +55,12 @@ namespace VmHand.Operator {
             try {
                 if (args.Length!=5) return 2;
                 string verb=args[0],path=args[1],root=args[2];
-                if (verb=="forget") {
-                    var old=new LocalStore(root,path,false);
-                    if (MessageBox.Show("删除本机保存的 VMware 凭据？不会更改虚拟机密码。\n"+path,"VM Hand · 撤销",
+                if (verb=="guest-enroll") return GuestEntry.Show(path,root,args[3],args[4]);
+                if (verb=="forget" || verb=="guest-forget") {
+                    bool local=verb=="guest-forget";
+                    var old=new LocalStore(root,path,false,local);
+                    string prompt=local ? "删除保存的来宾账户和密码？不会更改 Windows 账户。" : "删除本机保存的 VMware 凭据？不会更改虚拟机密码。";
+                    if (MessageBox.Show(prompt+"\n"+path,"VM Hand · 撤销",
                         MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
                     old.Forget(); return 0;
                 }

@@ -100,6 +100,10 @@ actions = ["cancel_sysprep"]
             with patch.object(runner, 'status', return_value={'power': 'running'}), \
                     patch.object(runner, 'vmrun', return_value=listing), \
                     patch('vmhand.panel.connect', side_effect=lambda *args: nullcontext(link)):
+                ping = engine.call('guest_ping', vm='lab')
+                self.assertEqual(ping['reply'], 'ready')
+                self.assertEqual(ping['channel'], 'serial')
+                self.assertEqual(link.history, [b'ping'])
                 result = engine.call('apply', vm='lab', action='cancel_sysprep', request_id='testcase01')
                 self.assertEqual(result['stage'], 'verified')
                 again = engine.call('apply', vm='lab', action='cancel_sysprep', request_id='testcase01')

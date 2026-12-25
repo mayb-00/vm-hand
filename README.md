@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.8.3 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 0.8.4 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 一次配置
 
@@ -63,6 +63,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `restore_review` | `vm, anchor, safety` | 只核对两个已验证的关机快照请求编号及其父子关系 |
 | `job_result` | `vm, request_id, cross_check?` | 配置串口时可用；可要求同时核验本地与来宾的结果，不重跑、不解除暂停 |
 | `apply` | `vm, action, request_id` | 只在策略允许至少一种动作时注册；每个请求最多派发一次 |
+| `guest_ping` | `vm` | 只检查已开启的 R/C/J 串口会话与往返时间，无需密码，不检查窗口；不要在 U 登记期间调用 |
 | `guest_panel` | `vm` | 可选的来宾内 Sysprep 窗口核验，不截屏，不回传窗口文字 |
 
 `probe.power_history` 最多检查当前及连续三个轮转日志各自末尾 512 KiB，按从旧到新的顺序列出每段最后八个固定事件类别，不输出原文或时间。`sleep_s1`、`wake_s1` 表示出现相应电源标记，并不证明睡眠原因；`guest_request` 不等于关机。日志变动、缺失和截断会影响证据，任何历史标记均不授予操作权限。

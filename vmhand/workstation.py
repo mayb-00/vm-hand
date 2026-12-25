@@ -131,11 +131,15 @@ class Workstation:
         return {b'running': 'running', b'installed': 'installed', b'not installed': 'absent',
                 b'unknown': 'unknown'}.get(raw, 'unknown')
 
-    def guest_panel(self, vm, cancel=False):
+    def guest_panel(self, vm, cancel=False, *, ping_only=False):
         require(vm.pipe is not None, 'panel_disabled')
         raw = self.vmrun('list')
         require(parse_list(raw, vm.vmx) and len(raw.splitlines()) == 2, 'dedicated_guest_required')
         with panel.connect(self.policy, vm) as link:
+            if ping_only:
+                start = time.monotonic()
+                require(panel.exchange(link, 'ping') == ('ready', None), 'panel_unavailable')
+                return dict(channel='serial', reply='ready', roundtrip_ms=round((time.monotonic()-start)*1000))
             if cancel:
                 return panel.cancel(link)
             return panel.inspect(link)
