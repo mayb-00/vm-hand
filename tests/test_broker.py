@@ -207,6 +207,28 @@ baseline = 2
         self.assertFalse(self.engine.call('plan',vm='test',action='workspace_clear')['ok'])
         self.assertEqual(self.process.call_count,2)
 
+    def test_inventory_projection_and_offline_recovery(self):
+        import io
+        from vmhand.inventory import parse
+        data = b'VHI1 2 4096 105 1 0 2 0 1\n'
+        for wrong in (data+b'private', data.replace(b'105',b'3'), data.replace(b'4096',b'0'), b''):
+            with self.assertRaises(Denied):
+                parse(wrong)
+        self.cfg.write_text(self.text.replace('tools_trial','tools_inventory')+'ticket=true\n',encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        self.process.return_value.stdout = io.BytesIO(data)
+        self.process.return_value.wait.return_value = 54
+        result = self.engine.call('apply',vm='test',action='tools_inventory',request_id='counts01')
+        self.assertEqual(result['inventory'],parse(data))
+        self.assertEqual(self.process.call_args.args[0][1], 'guest-inventory')
+        self.cfg.write_text(self.text,encoding='utf8')
+        fresh = Engine(load(self.cfg))
+        self.assertEqual(fresh.receipt('test','counts01')['inventory']['processes'],105)
+        path, _ = fresh.paths('test','counts01')
+        path.write_bytes(path.read_bytes().replace(b'105',b'150'))
+        self.assertFalse(fresh.call('receipt',vm='test',request_id='counts01')['ok'])
+        self.process.assert_called_once()
+
     def test_private_form_rejects_generic_trial_success(self):
         cfg = self.text.replace('tools_trial', 'tools_form')
         self.cfg.write_text(cfg+'ticket=true\n', encoding='utf8')

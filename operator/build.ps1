@@ -23,5 +23,5 @@ if ($LASTEXITCODE) {throw 'Fixture build failed'}
 if ($LASTEXITCODE) {throw 'Fixture failed'}
 $wpf=Join-Path $fw 'WPF'
 $app=Join-Path $dest 'VMHand.Local.exe'
-& $csc @common '/target:winexe' "/out:$app" $resource "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" '/r:System.Xaml.dll' $store $facts $exchange $workspace $permit (Join-Path $PSScriptRoot 'Workstation.cs') (Join-Path $PSScriptRoot 'Snapshots.cs') (Join-Path $PSScriptRoot 'Entry.cs') (Join-Path $PSScriptRoot 'GuestEntry.cs')
+& $csc @common '/target:winexe' "/out:$app" $resource "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" '/r:System.Xaml.dll' $store $facts $exchange $workspace $permit (Join-Path $PSScriptRoot 'Workstation.cs') (Join-Path $PSScriptRoot 'Snapshots.cs') (Join-Path $PSScriptRoot 'Inventory.cs') (Join-Path $PSScriptRoot 'Entry.cs') (Join-Path $PSScriptRoot 'GuestEntry.cs')
 if ($LASTEXITCODE) {throw 'Operator build failed'}

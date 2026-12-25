@@ -3,7 +3,7 @@ import subprocess
 import threading
 import time
 
-from . import baseline, workspace
+from . import baseline, inventory, workspace
 from .policy import BROKER_ACTIONS, Denied, TOKEN, checked_path, digest, require
 from .setup import verify_publisher
 from .workstation import parse_list
@@ -84,20 +84,21 @@ def exchange(backend, vm, action, token, app, dll):
 
 def run(backend, vm, action='tools_trial', request_id=None):
     window = action == 'tools_window'
+    counts = action == 'tools_inventory'
     _, library = review(backend, vm, action)
     verify_publisher(library)
     app, dll = review(backend, vm, action)
     if action in workspace.STEPS:
         require(isinstance(request_id, str) and TOKEN.fullmatch(request_id), 'invalid_request_id')
         return exchange(backend, vm, action, request_id, app, dll)
-    verb = {'tools_window': 'guest-window', 'tools_trial': 'guest-trial',
+    verb = {'tools_inventory': 'guest-inventory', 'tools_window': 'guest-window', 'tools_trial': 'guest-trial',
             'tools_transfer': 'guest-transfer', 'tools_form': 'guest-form'}[action]
     args = [app, verb, vm.vmx, vm.broker.vault, dll, vm.broker.vix_hash]
     if vm.broker.ticket:
         require(isinstance(request_id, str) and TOKEN.fullmatch(request_id), 'invalid_request_id')
         args.append(request_id)
     child = subprocess.Popen(args,
-                             cwd=app.parent, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if window else subprocess.DEVNULL,
+                             cwd=app.parent, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if window or counts else subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, close_fds=True, shell=False)
     report = observe_window(child, backend, vm) if window else None
     try:
@@ -109,7 +110,11 @@ def run(backend, vm, action='tools_trial', request_id=None):
     require(code != 10, 'operator_declined')
     require(code != 81, 'ordinary_token_required')
     require(code != 83, 'interactive_desktop_required')
-    expected = {'tools_transfer': (31,), 'tools_form': (118,)}.get(action, (115, 116, 117))
+    if counts:
+        with child.stdout as pipe:
+            require(code == 54, 'inventory_unconfirmed')
+            report = inventory.parse(pipe.read(128))
+    expected = {'tools_inventory': (54,), 'tools_transfer': (31,), 'tools_form': (118,)}.get(action, (115, 116, 117))
     require(code in expected, 'trial_not_verified')
     if window:
         require(report and report['status'] == 'window_covered', 'window_not_verified')

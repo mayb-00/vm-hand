@@ -4,13 +4,14 @@ import json
 import os
 import time
 
-from . import catalog, history, recovery, saved, vitals, workspace
+from . import catalog, history, inventory, recovery, saved, vitals, workspace
 from .policy import ACTIONS, BROKER_ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
 GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified',
          'file_sample': 'registered_sample_verified',
          'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified',
+         'tools_inventory': 'guest_counts_collected',
          'tools_transfer': 'tools_file_roundtrip_verified', 'tools_form': 'private_form_verified',
          'workspace_push': 'archive_published', 'workspace_pull': 'archive_collected',
          'workspace_clear': 'collected_archive_removed',
@@ -72,8 +73,12 @@ def binding(target, request_id, action):
     return hashlib.sha256(data.encode()).hexdigest()
 
 
-def window_digest(scope, report):
-    summary = json.dumps(vitals.verified_window(report), sort_keys=True, separators=(',', ':'))
+REPORTS = {'tools_window': 'window', 'tools_inventory': 'inventory'}
+
+
+def report_digest(scope, field, report):
+    validate = {'window': vitals.verified_window, 'inventory': inventory.validate}[field]
+    summary = json.dumps(validate(report), sort_keys=True, separators=(',', ':'))
     return hashlib.sha256((scope + '\0' + summary).encode('ascii')).hexdigest()
 
 
@@ -307,23 +312,23 @@ class Engine:
             return dict(vm=vm, request_id=request_id, action='cold_restore', stage=records[-1]['stage'],
                         held=hold.exists(), scope='bound', guest='not_tested')
         summary = {}
-        if records[0].get('action') == 'tools_window' and records[0].get('format') == 'window1':
-            records[0].pop('format')
-            require(records[0].get('binding') == binding(self.policy.target(vm), request_id, 'tools_window:1'),
-                    'receipt_mismatch')
+        action = records[0].get('action')
+        require(action in ACTIONS, 'invalid_receipt')
+        field = REPORTS.get(action)
+        context = action
+        if field and ('format' in records[0] or action == 'tools_inventory'):
+            require(records[0].pop('format', None) == field+'1' and 'binding' in records[0], 'invalid_receipt')
+            context = action + ':1'
             if records[-1].get('stage') == 'verified':
-                report = records[-1].pop('window', None)
-                require(records[-1].pop('checksum', None) == window_digest(records[0]['binding'], report),
-                        'receipt_mismatch')
-                summary['window'] = report
-            records[0]['binding'] = binding(self.policy.target(vm), request_id, 'tools_window')
+                report = records[-1].pop(field, None)
+                require(isinstance(records[0]['binding'], str) and records[-1].pop('checksum', None) ==
+                        report_digest(records[0]['binding'], field, report), 'receipt_mismatch')
+                summary[field] = report
         scoped = 'binding' in records[0]
         first = {'action', 'stage', 'binding'} if scoped else {'action', 'stage'}
         require(set(records[0]) == first and all(set(r) == {'stage'} for r in records[1:]), 'invalid_receipt')
-        action = records[0]['action']
-        require(action in ACTIONS, 'invalid_receipt')
         if scoped:
-            require(records[0]['binding'] == binding(self.policy.target(vm), request_id, action), 'receipt_mismatch')
+            require(records[0]['binding'] == binding(self.policy.target(vm), request_id, context), 'receipt_mismatch')
         stages = [row['stage'] for row in records]
         require(action in ACTIONS and stages in (['reserved'], ['reserved', 'dispatched'],
                 ['reserved', 'dispatched', 'verified'], ['reserved', 'blocked'],
@@ -353,11 +358,11 @@ class Engine:
         verified = False
         try:
             with journal.open('x', encoding='ascii') as out:
-                window = action == 'tools_window'
-                scope = binding(target, request_id, 'tools_window:1' if window else action)
+                field = REPORTS.get(action)
+                scope = binding(target, request_id, action + ':1' if field else action)
                 reservation = dict(stage='reserved', action=action, binding=scope)
-                if window:
-                    reservation['format'] = 'window1'
+                if field:
+                    reservation['format'] = field+'1'
                 append(out, reservation)
                 try:
                     if action in BOOT:
@@ -394,8 +399,9 @@ class Engine:
                         saved.require_cold(target.vmx)
                         recovery.evidence(self.policy, target, request_id, after, create=True)
                     terminal = dict(stage='verified')
-                    if window:
-                        terminal.update(window=report, checksum=window_digest(scope, report))
+                    if field:
+                        terminal[field] = report
+                        terminal['checksum'] = report_digest(scope, field, report)
                     append(out, terminal)
                     verified = True
                 except Exception:

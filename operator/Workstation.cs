@@ -78,7 +78,7 @@ namespace VmHand.Operator {
             vmx=Encoding.UTF8.GetBytes(LocalStore.Local(path,false)+"\0");
             host=Finish(VixHost_Connect(-1,3,IntPtr.Zero,0,IntPtr.Zero,IntPtr.Zero,0,0,IntPtr.Zero,IntPtr.Zero),2);
         }
-        static int Finish(int job,int kind,int timeoutMs=18000) {
+        static int Finish(int job,int kind,int timeoutMs=18000,int inventoryVM=0) {
             LocalStore.Check(job!=0);
             try {
                 var timer=Stopwatch.StartNew();
@@ -91,6 +91,7 @@ namespace VmHand.Operator {
                 int result;
                 LocalStore.Check(VixJob_GetError(job)==0);
                 if (kind==0) return 0;
+                if (kind==-4) { LocalStore.Check(inventoryVM!=0);Inventory(inventoryVM,job);return 54; }
                 if (kind==-3) {
                     long length;int flags;
                     LocalStore.Check(WaitForSize(job,3061,out length,3054,out flags,0)==0 && flags==0);
@@ -138,7 +139,7 @@ namespace VmHand.Operator {
                 }
             });
         }
-        internal int CheckGuest(byte[] secret, byte[] pair, string trialFolder=null, bool program=false, bool window=false, bool form=false, string workspace=null) {
+        internal int CheckGuest(byte[] secret, byte[] pair, string trialFolder=null, bool program=false, bool window=false, bool form=false, string workspace=null, bool inventory=false) {
             int result=0;
             int cut=Array.IndexOf(pair,(byte)10);
             LocalStore.Check(cut>0 && cut<=128 && cut<pair.Length-2 && pair[pair.Length-1]==0);
@@ -153,7 +154,8 @@ namespace VmHand.Operator {
                     Finish(VixVM_LoginInGuest(handle,user,IntPtr.Add(pin.AddrOfPinnedObject(),cut+1),
                         program ? RequireInteractiveEnvironment : 0,IntPtr.Zero,IntPtr.Zero),0);
                     try {
-                        if (workspace!=null) {
+                        if (inventory) result=Finish(VixVM_ListProcessesInGuest(handle,0,IntPtr.Zero,IntPtr.Zero),-4,18000,handle);
+                        else if (workspace!=null) {
                             using (var input=Console.OpenStandardInput()) using (var output=Console.OpenStandardOutput())
                                 result=Workspace.Exchange(new Transfer(handle),trialFolder,workspace,input,output);
                         } else if (program) result=Exchange.ProgramTrial(new Transfer(handle,window,form),trialFolder);

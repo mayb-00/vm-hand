@@ -9,7 +9,7 @@ import tomllib
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
 WORKSPACE_ACTIONS = ('workspace_push', 'workspace_pull', 'workspace_clear')
-BROKER_ACTIONS = ('tools_trial', 'tools_window', 'tools_transfer', 'tools_form', *WORKSPACE_ACTIONS)
+BROKER_ACTIONS = ('tools_inventory', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', *WORKSPACE_ACTIONS)
 ACTIONS = ('start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down')
 
 
@@ -133,6 +133,7 @@ def load(path):
                         len(key) <= 40 and isinstance(sha, str) and re.fullmatch('[a-f0-9]{64}', sha))
             require(set(b) - {'ticket'} == required)
             require(type(b.get('ticket', False)) is bool)
+            require('tools_inventory' not in acts or b.get('ticket') is True, 'inventory_requires_ticket')
             require('tools_form' not in acts or not b.get('ticket'), 'form_requires_confirmation')
             helper = checked_path(b['helper'])
             vault = checked_path(b['vault'], True)

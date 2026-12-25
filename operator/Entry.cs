@@ -95,7 +95,8 @@ namespace VmHand.Operator {
                 bool window=verb=="guest-window";
                 bool form=verb=="guest-form";
                 bool workspace=ticket && Workspace.Valid(verb,args[5]);
-                if (verb=="guest-transfer" || verb=="guest-trial" || window || form || workspace) {
+                bool inventory=ticket && verb=="guest-inventory";
+                if (verb=="guest-transfer" || verb=="guest-trial" || window || form || workspace || inventory) {
                     bool program=verb=="guest-trial" || window || form;
                     string question=program ? "仅本次使用两份凭据，连接已登录的交互环境并运行一次内置测试？\n必须使用现有交互环境，失败时不改用服务会话。\n"+
                         "通过 VMware Tools 发送固定的 VM Hand 测试程序，回读校验后运行。普通权限下验证 4096 字节临时文件，并返回交互环境、输入桌面与网络可用标志。不会解锁桌面、安装软件或访问外网。完成后复核并删除测试程序，退出 API 会话。失败可能留下临时文件。" :
@@ -118,13 +119,13 @@ namespace VmHand.Operator {
                     try {
                         using (var api=new Workstation(args[3],args[4],path)) {
                             key=machine.Read(); pair=account.Read();
-                            outcome=api.CheckGuest(key,pair,folder,program,window,form,workspace ? verb : null);
+                            outcome=api.CheckGuest(key,pair,folder,program,window,form,workspace ? verb : null,inventory);
                         }
                     } finally {
                         if (key!=null) Array.Clear(key,0,key.Length);
                         if (pair!=null) Array.Clear(pair,0,pair.Length);
                     }
-                    Directory.Delete(folder,false); return program || workspace ? outcome : 31;
+                    Directory.Delete(folder,false); return program || workspace || inventory ? outcome : 31;
                 }
                 if (verb!="enroll" && verb!="power" && verb!="host-check" && verb!="facts") return 2;
                 if (verb=="facts" && MessageBox.Show("仅本次使用已保存的 VMware 凭据，读取电源、Tools 状态与快照总数？\n不会读取名称、登录来宾或改变快照。\n"+path,
