@@ -13,6 +13,16 @@
 - `checkpoint <请求编号>`：另需 `checkpoint` 授权。只创建名为 `vmhand-<请求编号>` 的关机子节点，不含内存。增加前核验原生树；增加后核对唯一新增节点、父节点、标签、当前节点和既有元数据，通过同一个 Engine 写正式回执与 `.anchor`。不将已有快照转为 `.anchor`。
 - `review <锚点编号> <救援编号>`：编号均指不同的已验证请求 ID。仍然只读，不恢复或删除快照。
 
+## 用已完成的冷实验保护恢复边界
+
+`operator/finish.py` 是独立的本机工具，不能由模型调用。先确认实验后的全部变更均可丢弃、所有需要的成果已经在宿主独立验证，且目标仍在本次实验锚点上。锚点既要有原始 `checkpoint` 回执，又要事先登记为基线；profile 的保护节点必须是它的严格祖先。使用专用单目标、仅 `checkpoint` 的策略，不能与实验策略混用。
+
+```text
+python -I operator/finish.py --config <策略> --profile <本机专属配置> lab project01 anchor01
+```
+
+默认只复核。执行须在原命令上同时追加 `--collected-report-sha256 <已回收报告摘要> --discard-current-changes`。它复核已完成的九步 `experiment_status`，创建新的 `project01-save` 冷救援子节点，然后用独立的 `project01-return` 恢复请求回到原锚点。恢复前后再次核对报告与全部冷快照文件摘要（每个上限 8 MiB，不能用于含内存快照的树）。原有分支和新增救援都保留，不删除或合并。`.finish` 存在时拒绝再次执行。只支持完全独占、无并发操作者的环境。`cold_verified` 只确认冷态，下一次实际启动和来宾测试另行记账；不能把冷快照元数据当作整块虚拟磁盘的一致性证明。
+
 ## 已由操作者或 Workstation 界面建立的基线
 
 使用 `probe` 确认当前节点编号后，操作者可在关机、无挂起引用、没有并发写入的条件下执行 `vm-hand --config <本机策略> baseline-record lab 2`。此本机命令复核两次，只在回执目录独占创建 `.baseline` 文件，不会操作虚拟机、不覆盖原记录，不能通过 MCP 调用。编号仅为示例，不是列表序号。

@@ -57,7 +57,7 @@ def digest_file(path):
     return digest(checked_path(str(path)))
 
 
-def restore(engine, vm, request, anchor, safety, *, collected, disposable):
+def restore(engine, vm, request, anchor, safety, *, collected, disposable, protect=None):
     require(collected is True and disposable is True, 'operator_approval_required')
     require(all(TOKEN.fullmatch(x) for x in (request, anchor, safety)) and len({request,anchor,safety}) == 3,
             'distinct_requests_required')
@@ -81,6 +81,8 @@ def restore(engine, vm, request, anchor, safety, *, collected, disposable):
             labels = backend.snapshots(target)
             for req, uid in ((anchor,first),(safety,second)):
                 require(recovery.evidence(engine.policy,target,req,labels)[:2] == (uid,second), 'checkpoint_changed')
+            if protect is not None:
+                protect()
             append(out,dict(stage='dispatched'))
             invoke(backend,target,request,anchor,safety,before)
             after = backend.guard(target)
@@ -89,6 +91,8 @@ def restore(engine, vm, request, anchor, safety, *, collected, disposable):
             for req, uid in ((anchor,first),(safety,second)):
                 require(recovery.evidence(engine.policy,target,req,labels)[:2] == (uid,first), 'checkpoint_changed')
             require(backend.guard(target) == after, 'catalog_changed')
+            if protect is not None:
+                protect()
             append(out,dict(stage='cold_verified',guest='not_tested'))
         except Exception:
             append(out,dict(stage='unconfirmed'))

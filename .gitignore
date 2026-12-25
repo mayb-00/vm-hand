@@ -18,6 +18,7 @@
 !/operator/bundle.py
 !/operator/cycle.py
 !/operator/project.py
+!/operator/finish.py
 !/tests/
 !/tests/*.py
 !/docs/
