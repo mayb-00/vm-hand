@@ -197,8 +197,8 @@ class Engine:
             suffix = '-' + prior['action'].split('_')[1]
             require(not cross_check and prior['stage'] == 'verified' and prior['scope'] == 'bound'
                     and request_id.endswith(suffix), 'no_job_result')
-            summary, _ = workspace.report(self.policy, target, request_id[:-len(suffix)], action=prior['action'])
-            return dict(**prior, **summary, source='local', verified=True)
+            summary, sha = workspace.report(self.policy, target, request_id[:-len(suffix)], action=prior['action'])
+            return dict(**prior, **summary, source='local', verified=True, report_sha256=sha)
         if prior['action'] == 'workspace_pull':
             require(not cross_check and prior['stage'] == 'verified' and prior['scope'] == 'bound'
                     and request_id.endswith('-pull'), 'no_job_result')

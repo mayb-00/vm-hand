@@ -50,6 +50,17 @@ J 会话最多 15 分钟、800 个请求、262144 字节输入。单帧最多 64
 
 非交互 Tools 进程在来宾 Windows 中使用 [SAFER_LEVELID_NORMALUSER](https://learn.microsoft.com/windows/win32/api/winsafer/nf-winsafer-safercreatelevel) 降低自身权限，只启动相同身份的固定助手。禁止指定其他进程的令牌，不建账户、不登记计划任务、不更改登录策略。助手再次拒绝 SYSTEM、匿名、启用管理员组的令牌，并核对本次随机创建的非交互窗口站和独立桌面后才解包。工作进程及归档在来宾中使用仅限该用户的新副本，回读核对后在运行期间保持只读句柄。项目进程显式指定同一独立桌面，不切换控制台输入。Tools 父进程的窗口站可能具有交互能力，不能仅用 `Environment.UserInteractive` 判断是否已登录。降低权限不是安全沙箱，程序仍有用户权限，也不代表已进入 Windows 控制台。仅在独占的可销毁实验机使用。超时或崩溃可能遗留文件或运行中的进程，请保留原回执复核，禁止自动重派。
 
+### 一次冷启动实验与结果验收
+
+适用于专用、已关机、没有其他使用者的实验机。在批处理策略中再加 `desktop_start`、`tools_session`、`desktop_shutdown`，配置专用串口和至少 8192 MiB 门槛。工作包编号同时作为实验编号。建立预期结果的独立测试样本，不从待测程序自己的结果生成预期值。
+
+```text
+python -I operator/cycle.py --config <策略绝对路径> lab project01 --experiment
+python -I operator/cycle.py --config <策略绝对路径> lab project01 --experiment --reviewed-sha256 <已审查的工作包摘要> --expected-report-sha256 <独立预期报告摘要> --run-idle-lab
+```
+
+第一行只预检。第二行仅一次：启动并等待当轮 Tools，查看控制台状态与进程计数，传入、回收比对、运行、校验报告，再查控制台、清理、正常关机并核对九份回执。仅当两次检查均未见控制台用户且报告摘要匹配时才继续清理和关机。校验不符时停止并保留现场；不要重新运行同一实验。`job_result` 返回获准项目的报告摘要、长度、退出状态，不返回内容。报告不可包含凭据。`.cycle` 记录用于本地审查；`.stop` 与普通冷启动验收相同。不会自动恢复快照。
+
 ## 传入已登记样本
 
 `file_sample` 复用 J 会话和固定文件工作程序，另行授权。输入只允许操作者选定的非敏感二进制样本（1～65536 字节）；不接收模型指定的路径或内容。使用完全独立的本地目录，把文件命名为 `VMHAND-SAMPLE.bin`。先核验内容并用 `Get-FileHash` 取得 SHA-256，转为小写。在已有的 `[vm.lab]` 内授予 `actions = ["file_sample"]`，另加：

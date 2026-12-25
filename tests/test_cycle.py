@@ -19,7 +19,7 @@ class CycleTest(TestCase):
             (root/name).write_bytes(b'test')
         cfg = SimpleNamespace(ticket=True, baseline=3, helper=root/'operator.exe', vault=root,
                               helper_hash=digest(root/'operator.exe'), vix_hash=digest(root/'vix.dll'))
-        target = SimpleNamespace(broker=cfg, min_free_mib=8192, vmx=root/'target.vmx',
+        target = SimpleNamespace(name='test', broker=cfg, min_free_mib=8192, vmx=root/'target.vmx',
                                  actions=['desktop_start', 'tools_transfer', 'desktop_shutdown'])
         e = self.engine = Mock()
         e.policy.root = root
@@ -47,6 +47,63 @@ class CycleTest(TestCase):
             e.receipt.return_value = dict(action=action,stage='verified',held=False,scope='bound')
             return dict(ok=True,stage='verified')
         e.call.side_effect = invoke
+
+    def experiment(self):
+        e = self.engine
+        cfg = self.cycle.target.broker
+        cfg.workspace = 'workflow01'
+        cfg.workspace_hash = 'b'*64
+        cycle = Cycle(e, 'test', cfg.workspace, experiment=True, expected='a'*64)
+        cycle.target.actions = sorted(set(cycle.actions))
+        root = e.policy.root
+        e.policy.state = root
+        self.enterContext(patch('vmhand.workspace.prepare', return_value=(dict(files=2,archive_bytes=4096),None,None,None)))
+        self.enterContext(patch('vmhand.workspace.check_entry'))
+        self.enterContext(patch.object(cycle, 'wait_ready'))
+        self.issue.side_effect = lambda _,vm,action,key: (root/('permit-'+key)).touch(exist_ok=False)
+        original = e.call.side_effect
+        self.console = 'no_user'
+        def invoke(tool,vm,action,request_id):
+            ticket = root/('permit-'+request_id)
+            if ticket.exists():
+                ticket.rename(ticket.with_suffix('.spent'))
+            response = original(tool,vm,action,request_id)
+            if action=='tools_session':
+                e.receipt.return_value['session'] = dict(console=self.console)
+            return response
+        e.call.side_effect = invoke
+        e.job_result.return_value = dict(verified=True, exit_code=0, report_sha256='a'*64)
+        return cycle
+
+    def test_experiment_requires_approval_and_two_session_checks(self):
+        cycle = self.experiment()
+        self.assertFalse(cycle.preview()['dispatched'])
+        with self.assertRaisesRegex(Denied, 'explicit_approval_required'):
+            cycle.run(self.issue, approved='c'*64)
+        self.assertFalse(self.calls)
+        result = cycle.run(self.issue, approved='b'*64)
+        self.assertTrue(result['expected_output_matched'])
+        self.assertEqual(self.calls, cycle.actions)
+        self.assertEqual(self.calls.count('tools_session'), 2)
+        self.assertEqual(self.issue.call_count, 7)
+        self.assertEqual(self.power, 'off')
+
+    def test_unexpected_output_preserves_guest_copy_and_stops(self):
+        cycle = self.experiment()
+        self.engine.job_result.return_value['report_sha256'] = 'd'*64
+        with self.assertRaisesRegex(Denied, 'unexpected_report'):
+            cycle.run(self.issue, approved='b'*64)
+        self.assertEqual(self.calls[-1], 'workspace_batch')
+        self.assertEqual(self.power, 'running')
+        with self.assertRaisesRegex(Denied, 'cycle_already_reserved'):
+            cycle.run(self.issue, approved='b'*64)
+
+    def test_logged_in_console_stops_before_data_transfer(self):
+        cycle = self.experiment()
+        self.console = 'locked'
+        with self.assertRaisesRegex(Denied, 'console_not_idle'):
+            cycle.run(self.issue, approved='b'*64)
+        self.assertEqual(self.calls, ['desktop_start', 'tools_session'])
 
     def test_preview_and_one_completed_cycle(self):
         self.assertFalse(self.cycle.preview()['dispatched'])
