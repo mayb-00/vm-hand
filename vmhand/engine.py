@@ -130,8 +130,11 @@ class Engine:
                              if (action not in GUEST and action != 'desktop_shutdown') or target.pipe}
         return status
 
-    def guest_ping(self, vm):
+    def guest_ping(self, vm, *, transport_only=False):
+        require(type(transport_only) is bool, 'invalid_input')
         target = self._guest_target(vm)
+        if transport_only:
+            return self.backend.guest_transport(target)
         return self.backend.guest_panel(target, ping_only=True)
 
     def guest_panel(self, vm):

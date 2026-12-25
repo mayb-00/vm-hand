@@ -69,9 +69,9 @@ def server(engine):
             return await to_thread(engine.call, 'job_result', vm=vm, request_id=request_id, cross_check=cross_check)
 
         @app.tool(annotations=read)
-        async def guest_ping(vm: str) -> dict[str, Any]:
-            """Check an active R/C/J serial session without passwords, account data or window inspection. Not U mode."""
-            return await to_thread(engine.call, 'guest_ping', vm=vm)
+        async def guest_ping(vm: str, transport_only: bool = False) -> dict[str, Any]:
+            """Check an R/C/J session without credentials. transport_only checks an idle host pipe with no frames. Not U mode."""
+            return await to_thread(engine.call, 'guest_ping', vm=vm, transport_only=transport_only)
 
         @app.tool(annotations=read)
         async def guest_panel(vm: str) -> dict[str, Any]:

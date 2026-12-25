@@ -131,6 +131,15 @@ class Workstation:
         return {b'running': 'running', b'installed': 'installed', b'not installed': 'absent',
                 b'unknown': 'unknown'}.get(raw, 'unknown')
 
+    def guest_transport(self, vm):
+        # Check an idle host pipe without sending any guest bytes. Never fetch credentials.
+        raw = self.vmrun('list')
+        require(parse_list(raw, vm.vmx) and len(raw.splitlines()) == 2, 'dedicated_guest_required')
+        with panel.connect(self.policy, vm):
+            self.policy.current()
+            require(self.vmrun('list') == raw, 'state_changed')
+        return dict(channel='serial', host_endpoint='verified', guest_session='not_tested', frames_sent=0)
+
     def guest_panel(self, vm, cancel=False, *, ping_only=False):
         require(vm.pipe is not None, 'panel_disabled')
         raw = self.vmrun('list')

@@ -18,6 +18,8 @@ def main():
         cmd = commands.add_parser(name)
         for field in fields:
             cmd.add_argument(field)
+        if name == 'guest_ping':
+            cmd.add_argument('--transport-only', action='store_true')
         if name == 'job_result':
             cmd.add_argument('--cross-check', action='store_true')
         if name == 'guide':

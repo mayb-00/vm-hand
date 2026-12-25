@@ -100,6 +100,13 @@ actions = ["cancel_sysprep"]
             with patch.object(runner, 'status', return_value={'power': 'running'}), \
                     patch.object(runner, 'vmrun', return_value=listing), \
                     patch('vmhand.panel.connect', side_effect=lambda *args: nullcontext(link)):
+                endpoint = engine.call('guest_ping', vm='lab', transport_only=True)
+                self.assertEqual(endpoint, dict(ok=True, channel='serial', host_endpoint='verified',
+                                                guest_session='not_tested', frames_sent=0))
+                with patch.object(runner, 'vmrun', side_effect=[listing, b'Total running VMs: 0\n']):
+                    changed = engine.call('guest_ping', vm='lab', transport_only=True)
+                    self.assertEqual(changed['reason'], 'state_changed')
+                self.assertFalse(link.history)
                 ping = engine.call('guest_ping', vm='lab')
                 self.assertEqual(ping['reply'], 'ready')
                 self.assertEqual(ping['channel'], 'serial')
