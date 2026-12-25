@@ -7,7 +7,7 @@ using System.Threading;
 
 namespace VmHand.Operator {
     // VMware open-vm-tools/lib/include/vix.h. x64 ABI, fixed argument lists for the three variadic calls.
-    internal sealed class Workstation : IDisposable {
+    internal sealed partial class Workstation : IDisposable {
         const string Lib="vix.dll";
         [DllImport("kernel32.dll")] static extern bool SetDefaultDllDirectories(uint flags);
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
@@ -28,6 +28,7 @@ namespace VmHand.Operator {
         [DllImport(Lib)] static extern ulong VixSnapshot_GetChild(int snapshot,int index,out int child);
         [DllImport(Lib)] static extern int VixVM_LoginInGuest(int vm,byte[] user,IntPtr password,int flags,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern int VixVM_LogoutFromGuest(int vm,IntPtr callback,IntPtr data);
+        [DllImport(Lib)] static extern int VixVM_PowerOff(int vm,int options,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern int VixVM_WaitForToolsInGuest(int vm,int seconds,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern int VixVM_FileExistsInGuest(int vm,byte[] path,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern int VixVM_DeleteFileInGuest(int vm,byte[] path,IntPtr callback,IntPtr data);
@@ -112,6 +113,18 @@ namespace VmHand.Operator {
             return total;
         }
         internal int Power(byte[] secret) { return Query(secret,false); }
+        internal int Soft(byte[] secret,bool execute) {
+            return Query(secret,false,delegate(int vm) {
+                const int FromGuest=0x0004;
+                Finish(VixVM_WaitForToolsInGuest(vm,12,IntPtr.Zero,IntPtr.Zero),0);
+                int power;
+                LocalStore.Check(Vix_GetProperties(vm,129,out power,0)==0);
+                if (execute) {
+                    LocalStore.Check((power & ~64)==8);
+                    Finish(VixVM_PowerOff(vm,FromGuest,IntPtr.Zero,IntPtr.Zero),0,90000);
+                }
+            });
+        }
         internal int CheckGuest(byte[] secret, byte[] pair, string trialFolder=null, bool program=false, bool window=false) {
             int result=0;
             int cut=Array.IndexOf(pair,(byte)10);
@@ -134,7 +147,7 @@ namespace VmHand.Operator {
                 return result;
             } finally { pin.Free(); Array.Clear(user,0,user.Length); }
         }
-        internal int Query(byte[] secret,bool facts,Action<int> check=null) {
+        internal int Query(byte[] secret,bool facts,Action<int> check=null,bool cold=false) {
             int props=0,vm=0;
             var pin=GCHandle.Alloc(secret,GCHandleType.Pinned);
             try {
@@ -143,8 +156,9 @@ namespace VmHand.Operator {
                 int power;
                 LocalStore.Check(Vix_GetProperties(vm,129,out power,0)==0 && power!=0);
                 if (check!=null) {
-                    LocalStore.Check((power & 8)!=0);
+                    LocalStore.Check(cold ? power==2 : (power & 8)!=0);
                     check(vm);
+                    if (cold) LocalStore.Check(Vix_GetProperties(vm,129,out power,0)==0 && power==2);
                 }
                 if (!facts) return power;
                 int tools,after;

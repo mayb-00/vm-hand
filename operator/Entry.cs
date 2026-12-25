@@ -57,6 +57,26 @@ namespace VmHand.Operator {
                 string verb=args[0],path=args[1],root=args[2];
                 bool ticket=args.Length==6;
                 if (ticket) Permit.Consume(root,path,verb,args[5],System.Reflection.Assembly.GetExecutingAssembly().Location,args[4]);
+                if (ticket && (verb=="tools-ready" || verb=="soft-shutdown")) {
+                    using (var api=new Workstation(args[3],args[4],path)) {
+                        byte[] key=new LocalStore(root,path,false).Read();
+                        try {
+                            int power=api.Soft(key,verb=="soft-shutdown");
+                            if (verb=="tools-ready" && (power & ~64)!=8) return 0x56500000 | (power & 65535);
+                        }
+                        finally { Array.Clear(key,0,key.Length); }
+                    }
+                    return verb=="tools-ready" ? 43 : 44;
+                }
+                if (ticket && verb.StartsWith("cold-",StringComparison.Ordinal)) {
+                    var fields=verb.Split(':');
+                    using (var api=new Workstation(args[3],args[4],path)) {
+                        byte[] key=new LocalStore(root,path,false).Read();
+                        try { api.Cold(key,fields[0],args[5],fields[1]); }
+                        finally { Array.Clear(key,0,key.Length); }
+                    }
+                    return fields[0]=="cold-create" ? 42 : 41;
+                }
                 if (verb=="guest-enroll") return GuestEntry.Show(path,root,args[3],args[4]);
                 if (verb=="forget" || verb=="guest-forget") {
                     bool local=verb=="guest-forget";
