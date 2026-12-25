@@ -14,6 +14,18 @@
 - `catalog` 单独核对同目录的 `.vmsd` 索引和 `.vmsn` 文件名集合，索引不超过 512 KiB、128 个节点，检查目录最多 4096 项。不返回文件名、描述或快照标签，不跟随索引提供的路径。循环父链、重复、文件漂移、未知编码、非标准布局等不能当作可用快照；`unavailable` 和 `unverified` 不等于零。内部 ID 只适用于本次观测，不作永久标识。对元数据冲突或无法核实的现有清单，不创建快照；缺少清单时仍要求原生命令独立成功。
 - `authentication_required` 表示该命令未获权限。不要让模型接收用户密码。`wait` 只等待电源观察值，秒数是轮询预算；最后一个原生命令仍可能占用额外时间。
 
+## 单次冷启动作业闭环（仅本机操作者）
+
+`operator/cycle.py` 将经过实机验证的分步操作组合为一条固定路径。组合控制器本身仍需独立实机验收。仅用于无其他操作者、已保存工作、可正常关机且允许在验收后关闭的专用实验机。不能与其他 MCP 服务或控制器共用。要求单目标策略且只授权 `desktop_start`、`tools_transfer`、`desktop_shutdown`，绑定专用串口、当前基线和 `ticket=true` 的本机代理。工具和显示环境必须满足 [桌面要求](desktop.md)。不授予其他动作，不会解锁宿主或来宾。
+
+```powershell
+python -I operator/cycle.py --config D:\LabControl\once.toml lab session01
+# 确认独占、可关机、授权范围和三个请求编号后，才运行下一行一次
+python -I operator/cycle.py --config D:\LabControl\once.toml lab session01 --run-idle-lab
+```
+
+默认只预检。编号 8～43 字符，派生 `-boot`、`-data`、`-off`。运行时先独占创建 `<别名>.<编号>.cycle`，执行 120 秒内存检查和桌面冷启动，要求新日志连续六次出现 Tools 线索，再为一次非交互 4096 字节往返签发凭单。只有独立回执证明该任务完成才正常关机。失败时可能仍开机；不会为收尾强制关机。停止时可在账本内新建 `<别名>.<编号>.stop`，只阻止之后检查点的操作，不能打断已进入的 `apply`。出现异常保留记录，用三个原编号 `reconcile`；不要重放或自动转入其他启动路径。完成后撤销临时策略，保持原始账本。操作者脚本及其签发权限不属于 MCP。
+
 ## 多请求核对
 
 `vm-hand --config <绝对路径> reconcile lab example01 example02` 只对给定的 1～64 个不同编号双读本地账本。`status=receipts_verified` 要求范围绑定、全部达到各自验证终态且没有当前 hold。`cold_verified` 仍只指冷恢复，来宾状态未验。`review`、`ledger_changed` 或缺失记录都不能触发补发。`ok` 仅说明查询是否成功。此检查既不枚举其他请求，也不证明实际执行时间、输入顺序、当前电源或文件仍然存在。单条完整证据仍用 `receipt`。

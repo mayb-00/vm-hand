@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0rc5 候选版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0rc6 候选版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 从源码构建 Windows 操作包
 
@@ -31,6 +31,8 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 可选：在 Windows x64 上运行 `& $hand --config $cfg provider-check`，只用短时独立进程核验厂商库签名并连接本地 Workstation VIX 提供程序。不会打开或枚举虚拟机，不接受凭据，也不作为 MCP 工具。`local_host_only` 只证明能建立宿主连接，不等于解锁加密虚拟机、取得快照权限或登录来宾。
 
 独立的 [Windows 本机凭据实验工具](docs/credentials.md) 可在操作者确认后为指定 VMX 单独加密保存 VMware 加密密码，用于本地只读电源查询。它不属于 MCP，没有取回明文的接口，也不收集邮箱密码或 PIN。
+
+需要无人值守的单次冷启动、非交互文件核验、正常关机，可使用[操作者闭环](docs/operations.md)。这与开放任意命令或给模型签发凭据的权限不同。
 
 ## 接入模型
 
