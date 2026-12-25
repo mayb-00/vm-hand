@@ -154,7 +154,7 @@ class Desktop:
         self.post(hwnd, 0x100, key, scan)
         time.sleep(.45)
 
-    def prepare(self):
+    def open_power(self):
         bar, point = self.entry()
         self.guard()
         require((bar, point) == self.entry(), 'menu_moved')
@@ -170,6 +170,27 @@ class Desktop:
         sub = self.u.GetSubMenu(m, 0)
         items = self.menus(2)
         require(items.get(m) == top and sub in items and self.selected(sub) == [0], 'submenu_changed')
+        return m, sub, items
+
+    def start(self):
+        m, sub, items = self.open_power()
+
+        def review():
+            require(self.menus(2) == items and self.selected(m) == [0] and self.selected(sub) == [0] and
+                    self.label(m, 0) == 'Power', 'power_menu_changed')
+            for index, name, ident, enabled in ((0, 'Start Up Guest', 10420, True),
+                                                (1, 'Shut Down Guest', 10421, False),
+                                                (5, 'Power On', 10424, True), (6, 'Power Off', 10425, False),
+                                                (10, 'Power On to Firmware', 10428, True)):
+                require(self.label(sub, index) == name and self.u.GetMenuItemID(sub, index) == ident and
+                        bool(self.u.GetMenuState(sub, index, 1024) & 3) != enabled, 'cold_menu_unverified')
+        review()
+        self.guard()
+        review()
+        self.move(items[sub], 13, 0x1c0001)
+
+    def prepare(self):
+        m, sub, items = self.open_power()
         self.move(items[sub], 0x28, 0x1500001)
 
         def review():

@@ -53,6 +53,25 @@ class DesktopTests(unittest.TestCase):
         d.move.assert_not_called()
         d.post.assert_not_called()
 
+    def test_start_up_guest_is_not_power_on_or_firmware(self):
+        for change in ('none', 'selection', 'disabled', 'identity'):
+            d = Mock()
+            d.open_power.return_value = 7, 8, {7: 9, 8: 10}
+            d.menus.return_value = {7: 9, 8: 10}
+            d.selected.side_effect = [[0], [0], [0], [5 if change == 'selection' else 0]]
+            d.label.side_effect = lambda menu, index: 'Power' if menu == 7 else {
+                0:'Start Up Guest', 1:'Shut Down Guest', 5:'Power On', 6:'Power Off', 10:'Power On to Firmware'}[index]
+            d.u.GetMenuItemID.side_effect = lambda m, i: {0:10424 if change=='identity' else 10420,
+                                                          1:10421, 5:10424, 6:10425, 10:10428}[i]
+            d.u.GetMenuState.side_effect = lambda m, i, mode: int(i in (1,6) or (i==0 and change=='disabled'))
+            if change == 'none':
+                Desktop.start(d)
+                d.move.assert_called_once_with(10,13,0x1c0001)
+            else:
+                with self.assertRaises(Denied):
+                    Desktop.start(d)
+                d.move.assert_not_called()
+
     def test_only_one_confirmation(self):
         d = Mock()
         d.prepare.return_value = Mock(), 8

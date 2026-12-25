@@ -184,6 +184,29 @@ class Workstation:
         with panel.connect(self.policy, vm) as link:
             return record.recover(link)
 
+    def desktop_start(self, vm, *, execute):
+        from . import saved
+        from .desktop import Desktop
+        require(os.name == 'nt' and vm.pipe is not None, 'desktop_unavailable')
+
+        def guard():
+            self.policy.current()
+            panel.verify_config(vm)
+            saved.require_cold(vm.vmx)
+            require(self.vmrun('list').strip() == b'Total running VMs: 0' and
+                    self.status(vm)['power'] == 'off', 'cold_required')
+            require(available_mib() >= max(8192, vm.min_free_mib), 'low_memory')
+
+        guard()
+        desktop = Desktop(self.policy.binary('vmware'), vm.vmx.stem, guard)
+        try:
+            if execute:
+                desktop.start()
+            else:
+                desktop.entry()
+        finally:
+            desktop.close()
+
     def desktop_shutdown(self, vm, *, execute):
         from .desktop import Desktop
         require(os.name == 'nt' and vm.pipe is not None, 'desktop_unavailable')
@@ -229,6 +252,8 @@ class Workstation:
             return self.vmrun('start', path, 'gui', timeout=45)
         if action in ('shutdown', 'suspend'):
             return self.vmrun('stop' if action == 'shutdown' else 'suspend', path, 'soft', timeout=50)
+        if action == 'desktop_start':
+            return self.desktop_start(vm, execute=True)
         if action == 'desktop_shutdown':
             return self.desktop_shutdown(vm, execute=True)
         if action == 'checkpoint':

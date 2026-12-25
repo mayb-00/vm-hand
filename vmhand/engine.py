@@ -10,9 +10,9 @@ from .workstation import Workstation, available_mib, recent_tools
 
 GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified',
          'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified'}
-BOOT = ('start', 'resume')
-PRE = {'start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
-POST = {'start': 'running', 'resume': 'running', 'shutdown': 'off', 'desktop_shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+BOOT = ('start', 'desktop_start', 'resume')
+PRE = {'start': 'off', 'desktop_start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+POST = {'start': 'running', 'desktop_start': 'running', 'resume': 'running', 'shutdown': 'off', 'desktop_shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
 
 
 def readiness(action, status, target):
@@ -22,7 +22,7 @@ def readiness(action, status, target):
         return 'operator_review_required'
     if status['power'] != PRE[action]:
         return 'wrong_power_state'
-    if action == 'desktop_shutdown':
+    if action in ('desktop_shutdown', 'desktop_start'):
         return 'check_interactive_desktop'
     if action in ('tools_trial', 'tools_window'):
         return 'operator_ticket_required' if target.broker and target.broker.ticket else 'local_confirmation_required'
@@ -133,7 +133,7 @@ class Engine:
             status['catalog'] = {'status': 'inconsistent'}
         status['actions'] = {action: readiness(action, status, target) for action in ACTIONS
                              if (action in target.actions if action in ('tools_trial', 'tools_window') else
-                                 (action not in GUEST and action != 'desktop_shutdown') or target.pipe)}
+                                 (action not in GUEST and action not in ('desktop_shutdown', 'desktop_start')) or target.pipe)}
         return status
 
     def guest_status(self, vm, *, window=False):
@@ -212,6 +212,9 @@ class Engine:
         if action == 'cancel_sysprep':
             observed = self.guest_panel(vm)
             require(observed['window'] == 'cancel-available' and observed['guest_permits_cancel'], 'guest_consent_required')
+        if action == 'desktop_start':
+            require(target.min_free_mib >= 8192, 'boot_guard_required')
+            self.backend.desktop_start(target, execute=False)
         if action == 'desktop_shutdown':
             self.backend.desktop_shutdown(target, execute=False)
         if action == 'file_trial':
