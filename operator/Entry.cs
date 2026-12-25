@@ -61,13 +61,16 @@ namespace VmHand.Operator {
                         MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
                     old.Forget(); return 0;
                 }
-                if (verb!="enroll" && verb!="power" && verb!="host-check") return 2;
+                if (verb!="enroll" && verb!="power" && verb!="host-check" && verb!="facts") return 2;
+                if (verb=="facts" && MessageBox.Show("仅本次使用已保存的 VMware 凭据，读取电源、Tools 状态与快照总数？\n不会读取名称、登录来宾或改变快照。\n"+path,
+                    "VM Hand · 一次只读核验",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
                 using (var api = new Workstation(args[3],args[4],path)) {
                     if (verb=="host-check") return 0;
                     var store=new LocalStore(root,path,verb=="enroll");
                     if (verb=="enroll") return Enroll(api,store,path);
                     byte[] clear=store.Read();
                     try {
+                        if (verb=="facts") return api.Query(clear,true);
                         int power=api.Power(clear);
                         if ((power&8)!=0) return 21;
                         if ((power&2)!=0) return 22;

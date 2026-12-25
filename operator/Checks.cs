@@ -7,6 +7,15 @@ namespace VmHand.Operator {
     internal static class Checks {
         static int Main(string[] args) {
             if (args.Length!=1) return 2;
+            var observed=new System.Collections.Generic.HashSet<int>();
+            foreach (int power in new int[] { 0x808, 8, 2, 32 })
+                foreach (int tools in new int[] { 1, 2, 4 })
+                    for (int n=0;n<=128;n++) {
+                        int code=Facts.Encode(power,tools,n);
+                        LocalStore.Check((code & 255)==n && observed.Add(code));
+                        LocalStore.Check(Facts.Encode(power|64,tools,n)==code);
+                    }
+            LocalStore.Check(observed.Count==1548);
             string folder=Path.Combine(Path.GetFullPath(args[0]),"fixture-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             string vm=Path.Combine(folder,"fixture.vmx");

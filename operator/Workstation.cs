@@ -22,6 +22,10 @@ namespace VmHand.Operator {
         [DllImport(Lib)] static extern ulong VixPropertyList_AllocPropertyList(int host,out int properties,int key,IntPtr secret,int end);
         [DllImport(Lib)] static extern int VixHost_OpenVM(int host,byte[] vmx,int flags,int properties,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern ulong Vix_GetProperties(int vm,int key,out int value,int end);
+        [DllImport(Lib)] static extern ulong VixVM_GetNumRootSnapshots(int vm,out int count);
+        [DllImport(Lib)] static extern ulong VixVM_GetRootSnapshot(int vm,int index,out int snapshot);
+        [DllImport(Lib)] static extern ulong VixSnapshot_GetNumChildren(int snapshot,out int count);
+        [DllImport(Lib)] static extern ulong VixSnapshot_GetChild(int snapshot,int index,out int child);
         int host;
         readonly byte[] vmx;
         internal Workstation(string dll,string hash,string path) {
@@ -48,7 +52,24 @@ namespace VmHand.Operator {
                 return result;
             } finally { Vix_ReleaseHandle(job); }
         }
-        internal int Power(byte[] secret) {
+        static int Count(int parent,bool root,int budget) {
+            int count;
+            ulong code=root ? VixVM_GetNumRootSnapshots(parent,out count) : VixSnapshot_GetNumChildren(parent,out count);
+            LocalStore.Check(code==0 && count>=0 && count<=budget);
+            int total=count;
+            for (int i=0;i<count;i++) {
+                int child;
+                code=root ? VixVM_GetRootSnapshot(parent,i,out child) : VixSnapshot_GetChild(parent,i,out child);
+                LocalStore.Check(code==0 && child!=0);
+                try {
+                    LocalStore.Check(Vix_GetHandleType(child)==7);
+                    total+=Count(child,false,budget-total);
+                } finally { Vix_ReleaseHandle(child); }
+            }
+            return total;
+        }
+        internal int Power(byte[] secret) { return Query(secret,false); }
+        internal int Query(byte[] secret,bool facts) {
             int props=0,vm=0;
             var pin=GCHandle.Alloc(secret,GCHandleType.Pinned);
             try {
@@ -56,7 +77,12 @@ namespace VmHand.Operator {
                 vm=Finish(VixHost_OpenVM(host,vmx,0,props,IntPtr.Zero,IntPtr.Zero),3);
                 int power;
                 LocalStore.Check(Vix_GetProperties(vm,129,out power,0)==0 && power!=0);
-                return power;
+                if (!facts) return power;
+                int tools,after;
+                LocalStore.Check(Vix_GetProperties(vm,152,out tools,0)==0);
+                int count=Count(vm,true,128);
+                LocalStore.Check(Vix_GetProperties(vm,129,out after,0)==0 && after==power);
+                return Facts.Encode(power,tools,count);
             } finally {
                 if (vm!=0) Vix_ReleaseHandle(vm);
                 if (props!=0) Vix_ReleaseHandle(props);
