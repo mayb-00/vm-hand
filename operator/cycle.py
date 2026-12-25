@@ -10,7 +10,7 @@ import re
 import runpy
 import time
 
-from vmhand import queue, workspace
+from vmhand import queue, workspace, environment
 from vmhand.experiment import STEPS as EXPERIMENT
 from vmhand.engine import Engine, append
 from vmhand.policy import BROKER_ACTIONS, Denied, TOKEN, checked_path, digest, load, require
@@ -122,8 +122,11 @@ class Cycle:
 
     def verify_output(self):
         report = self.engine.job_result(self.vm, self.key+'-batch')
-        require(report['verified'] and report['exit_code'] == 0 and report['report_sha256'] == self.expected,
-                'unexpected_report')
+        require(report['verified'] and report['exit_code'] == 0, 'unexpected_report')
+        if self.expected == environment.CONTRACT:
+            environment.verified(self.engine,self.vm,self.key,report)
+        else:
+            require(report['report_sha256'] == self.expected, 'unexpected_report')
         return report
 
     def check_stop(self):
@@ -143,7 +146,8 @@ class Cycle:
             self.engine.dispatch_guard = old
 
     def offer(self, issue, approved):
-        require(self.experiment and isinstance(self.expected, str) and re.fullmatch('[0-9a-f]{64}', self.expected),
+        require(self.experiment and isinstance(self.expected, str) and
+                (self.expected == environment.CONTRACT or re.fullmatch('[0-9a-f]{64}', self.expected)),
                 'explicit_approval_required')
         plan = self.preview()
         require(approved == plan['sha256'], 'explicit_approval_required')
@@ -167,7 +171,8 @@ class Cycle:
         plan = self.preview()
         if self.experiment:
             require(approved == plan['sha256'] and isinstance(self.expected, str) and
-                    re.fullmatch('[a-f0-9]{64}', self.expected), 'explicit_approval_required')
+                    (self.expected == environment.CONTRACT or re.fullmatch('[a-f0-9]{64}', self.expected)),
+                    'explicit_approval_required')
         else:
             require(approved is None and self.expected is None, 'cycle_scope')
         e, vm = self.engine, self.vm
@@ -209,12 +214,22 @@ class Cycle:
                 if action == 'workspace_pull':
                     require(e.job_result(vm, key)['verified'], 'input_not_collected')
                 if action == 'workspace_batch':
-                    append(stream, dict(stage='output_verified', report=self.verify_output()))
+                    try:
+                        report = self.verify_output()
+                    except Denied as exc:
+                        if str(exc) == 'unexpected_report' and self.expected != environment.CONTRACT:
+                            append(stream, dict(stage='output_mismatch', request_id=key))
+                        raise
+                    stage = 'environment_verified' if self.expected == environment.CONTRACT else 'output_verified'
+                    append(stream, dict(stage=stage, report=report))
             audit = e.reconcile(vm, self.ids)
             require(audit['status'] == 'receipts_verified' and e.inspect(vm)['power'] == 'off', 'review_state')
             if self.experiment:
                 report = self.verify_output()
                 audit = dict(audit, report=report, final_power='off', expected_output_matched=True)
+                if self.expected == environment.CONTRACT:
+                    audit.update(contract=environment.CONTRACT,
+                                 environment=environment.verified(e,vm,self.key,report))
             append(stream, dict(stage='complete'))
             return audit
 
@@ -228,12 +243,15 @@ def main():
     parser.add_argument('--experiment', action='store_true')
     parser.add_argument('--await-request', action='store_true')
     parser.add_argument('--reviewed-sha256')
-    parser.add_argument('--expected-report-sha256')
+    validation = parser.add_mutually_exclusive_group()
+    validation.add_argument('--expected-report-sha256', type=lambda s: s if re.fullmatch('[a-f0-9]{64}',s)
+                            else parser.error('Expected lowercase SHA-256'))
+    validation.add_argument('--windows-environment',action='store_true')
     args = parser.parse_args()
     try:
         require(os.name == 'nt', 'windows_required')
         cycle = Cycle(Engine(load(args.config)), args.vm, args.cycle_id, experiment=args.experiment,
-                      expected=args.expected_report_sha256)
+                      expected=environment.CONTRACT if args.windows_environment else args.expected_report_sha256)
         require(not args.await_request or (args.run_idle_lab and args.experiment), 'cycle_scope')
         if args.run_idle_lab:
             issuer = runpy.run_path(str(Path(__file__).with_name('issue.py')))['issue']

@@ -132,6 +132,7 @@ class CycleTest(TestCase):
         with self.assertRaisesRegex(Denied, 'unexpected_report'):
             cycle.run(self.issue, approved='b'*64)
         self.assertEqual(self.calls[-1], 'workspace_batch')
+        self.assertIn('output_mismatch', cycle.record.read_text().splitlines()[-1])
         self.assertEqual(self.power, 'running')
         with self.assertRaisesRegex(Denied, 'cycle_already_reserved'):
             cycle.run(self.issue, approved='b'*64)

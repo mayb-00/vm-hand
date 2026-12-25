@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from . import workspace
+from . import workspace, environment
 from .policy import TOKEN, Denied, checked_path, require
 
 STEPS = (('desktop_start', '-boot'), ('tools_session', '-before'), ('tools_inventory', '-session'),
@@ -37,7 +37,8 @@ def inspect(engine, vm, key):
     ids = [key + suffix for _, suffix in STEPS]
     meta, sha = workspace.verify(engine.policy, target, key)
     expected = rows[0].get('expected_report')
-    require(isinstance(expected, str) and re.fullmatch('[0-9a-f]{64}', expected), 'invalid_experiment')
+    measured = expected == environment.CONTRACT
+    require(measured or (isinstance(expected, str) and re.fullmatch('[0-9a-f]{64}', expected)), 'invalid_experiment')
     equal(rows.pop(0), dict(stage='reserved', vm=vm, actions=[a for a, _ in STEPS], request_ids=ids,
                             dispatched=False, files=meta['files'], archive_bytes=meta['archive_bytes'],
                             sha256=sha, expected_report=expected))
@@ -48,7 +49,7 @@ def inspect(engine, vm, key):
         if not rows or rows[0].get('stage') == 'review':
             if rows:
                 equal(rows, [dict(stage='review', request_id=request)])
-                result['status'] = 'review'
+                result.update(status='review', reason='check_original_receipt')
             result['next_receipt'] = request
             break
         original = engine.receipt(vm, request)
@@ -62,7 +63,7 @@ def inspect(engine, vm, key):
             result['console_' + suffix[1:]] = state
             if state != 'no_user':
                 require(not rows, 'experiment_mismatch')
-                result['status'] = 'review'
+                result.update(status='review', reason='console_not_idle', next_receipt=request)
                 break
         elif action == 'tools_inventory':
             result['inventory'] = original['inventory']
@@ -72,14 +73,29 @@ def inspect(engine, vm, key):
             if not rows:
                 result['next_receipt'] = request
                 break
+            if rows[0].get('stage') == 'output_mismatch':
+                report = engine.job_result(vm, request)
+                equal(rows, [dict(stage='output_mismatch', request_id=request)])
+                require(not measured and report['verified'] and report['exit_code'] == 0 and report['report_sha256'] != expected,
+                        'experiment_mismatch')
+                result.update(status='review', reason='unexpected_report', next_receipt=request,
+                              report_sha256=report['report_sha256'], report_bytes=report['report_bytes'])
+                break
             report = engine.job_result(vm, request)
-            equal(rows.pop(0), dict(stage='output_verified', report=dict(report, held=False)))
-            require(report['report_sha256'] == expected and report['exit_code'] == 0, 'unexpected_report')
-            result.update(expected_output_matched=True, report_sha256=expected, report_bytes=report['report_bytes'])
+            stage = 'environment_verified' if measured else 'output_verified'
+            equal(rows.pop(0), dict(stage=stage, report=dict(report, held=False)))
+            require(report['exit_code'] == 0, 'unexpected_report')
+            if measured:
+                result.update(contract=expected, environment=environment.verified(engine,vm,key,report))
+            else:
+                require(report['report_sha256'] == expected, 'unexpected_report')
+            result.update(expected_output_matched=True, report_sha256=report['report_sha256'], report_bytes=report['report_bytes'])
     else:
         if rows:
             equal(rows, [dict(stage='complete')])
             result.update(status='verified', recorded_final_power='off')
+    if result['status'] == 'incomplete' and os.path.lexists(path.with_suffix('.retired')):
+        result.update(status='review', reason='operator_stopped' if result['stop_requested'] else 'operator_ended_early')
     require(read(path) == raw, 'ledger_changed')
     engine.policy.current()
     return result

@@ -76,6 +76,12 @@ python -I operator/cycle.py --config <策略绝对路径> lab project01 --experi
 
 `powershell -NoProfile -File guest/surface.ps1 -Output <全新目录>` 只编译一个完整示例工作包。审查 `SurfaceDemo.cs` 和 `SurfaceCheck.cs`，使用 `workspace-stage` 打包后走上面的冷启动实验。示例在另一个进程输入 `Orchid 42`，启用大写并执行，回读后正常关闭，报告固定为 ASCII `ORCHID 42` 加一个 LF。`-Fixture` 是独立的非管理员本地自测构建，在临时非输入桌面上测试相同控件及反例，不能作为来宾交付包。
 
+### 动态环境测量
+
+将 `guest/EnvironmentReport.cs` 用 .NET Framework 64 位编译器编译为独立 `Experiment.exe`，只登记这个经过审核的工作包。对这项测量，在 `operator/cycle.py --experiment` 中显式用 `--windows-environment` **替代** `--expected-report-sha256`。工作包 SHA-256 仍须审核。该选项使用独立的 `windows-environment-v1` 合同，`expected_output_matched` 表示 32 字节 VHE2 结构、范围和实际回收摘要通过，**不是**事先知道可用内存、磁盘或网络。不适用于其他任务。`experiment_status` 返回来宾报告的 NT 构建、进程位数、可见逻辑处理器、物理内存和系统卷容量及可用量、网络接口可用标志；不包含账号、盘符、地址或适配器名称。不测试互联网，不证明发行版本、激活或实际连通性。来宾自报不能作为可信硬件证明。
+
+若固定摘要不匹配，`experiment_status` 从原作业再次核验后返回 `review / unexpected_report`，保留报告与来宾现场，不能自动清理或重新派发。邀请已结束但没有完成记录时返回 `review`，而不是继续等待。
+
 ### 显式程序、退出码与标准流
 
 在审核项目中编译 `guest/CommandResult.cs` 和 `guest/Outputs.cs`，使用 `CommandResult.Run(绝对程序路径, 已审核参数字符串, 等待毫秒数)`。仅用于可信项目中明确选择的系统工具或已核验程序，不是程序白名单或沙箱。不要接收模型命令行、使用解释器拼接命令或传入秘密。直接启动而不使用 Shell，关闭标准输入，同时读取两个原始字节流，各限 512 KiB，超限拒绝而非截断。进程等待上限 30 秒，另有两个读流线程各 1 秒收尾。超时不杀不重试，不保证子进程已退出，仍须检查现场。`result.Collect()` 按退出码（小端 Int32）、stdout、stderr 三个槽位写报告。项目必须独立判断预期退出码和内容，注意封装总长限制及整个作业的 45 秒预算。

@@ -56,6 +56,55 @@ class ExperimentReview(TestCase):
         with self.assertRaises(Denied):
             self.review(rows)
 
+    def test_retirement_without_completion_is_review_not_an_active_task(self):
+        self.path.with_suffix('.retired').touch()
+        self.assertEqual(self.review(self.rows[:2])['reason'],'operator_ended_early')
+        self.path.with_suffix('.stop').touch()
+        self.assertEqual(self.review(self.rows[:2])['reason'],'operator_stopped')
+        self.assertEqual(self.review(self.rows)['status'],'verified')
+
+    def test_report_mismatch_must_be_terminal_and_independently_rechecked(self):
+        rows = self.rows[:7]+[dict(stage='output_mismatch',request_id='project01-batch')]
+        self.e.job_result.return_value.update(verified=True,report_sha256='c'*64)
+        result = self.review(rows)
+        self.assertEqual(result['reason'],'unexpected_report')
+        self.assertFalse(result['expected_output_matched'])
+        self.assertEqual(result['next_receipt'],'project01-batch')
+        with self.assertRaises(Denied):
+            self.review(rows+[self.rows[8]])
+        self.e.job_result.return_value.update(report_sha256='b'*64)
+        with self.assertRaises(Denied):
+            self.review(rows)
+
+    def test_environment_contract_does_not_replace_hash_approval(self):
+        from hashlib import sha256
+        import struct
+        from vmhand import environment
+        self.e.policy.state=self.path.parent
+        self.e.policy.target.return_value.name='lab'
+        values=[26300,2,4021,1610,80000,42000,1]
+        raw=b'VHE2'+struct.pack('<7I',*values)
+        report=self.path.with_suffix('.report')
+        report.write_bytes(raw)
+        self.rows[0]['expected_report']=environment.CONTRACT
+        self.rows[7]['report'].update(report_bytes=32,report_sha256=sha256(raw).hexdigest())
+        self.e.job_result.return_value=dict(self.rows[7]['report'],held=False)
+        with self.assertRaises(Denied):
+            self.review(self.rows)
+        self.rows[7]['stage']='environment_verified'
+        result=self.review(self.rows)
+        self.assertEqual(result['environment']['physical_memory_mib'],4021)
+        self.assertEqual(result['environment']['internet'],'not_tested')
+        report.write_bytes(raw[:-1]+b'x')
+        with self.assertRaisesRegex(Denied,'report_mismatch'):
+            self.review(self.rows)
+        for i, bad in enumerate([12000,0,0,4050,100,81000,2]):
+            with self.assertRaises(Denied):
+                environment.decode(b'VHE2'+struct.pack('<7I',*(values[:i]+[bad]+values[i+1:])))
+        for data in (raw[:-1],raw+b'!',b'VEH2'+raw[4:]):
+            with self.assertRaises(Denied):
+                environment.decode(data)
+
     def test_reject_drift_and_extra_data(self):
         for i, replacement in ((0, dict(files=True)), (0, dict(expected_report='c'*64)),
                                (1, dict(scope='legacy')), (2, dict(private='secret')), (7, dict(report={})),
