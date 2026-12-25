@@ -53,6 +53,11 @@ def server(engine):
         return engine.call('receipt', vm=vm, request_id=request_id)
 
     @app.tool(annotations=read)
+    async def experiment_report(vm: str, experiment_id: str) -> dict[str, Any]:
+        """Rebuild the verified experiment summary, evidence IDs, and separate cold recovery status offline."""
+        return await to_thread(engine.call, 'experiment_report', vm=vm, experiment_id=experiment_id)
+
+    @app.tool(annotations=read)
     async def wait_experiment(vm: str, experiment_id: str, seconds: int = 30) -> dict[str, Any]:
         """Wait 1–120 seconds for an invited operator to retire or stop. Inspect status; timeout is not retry permission."""
         return await to_thread(engine.call, 'wait_experiment', vm=vm, experiment_id=experiment_id, seconds=seconds)

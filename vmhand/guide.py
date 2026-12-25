@@ -27,7 +27,7 @@ def suggest(engine, vm, goal, request_id=None):
         state = status['status']
         result['experiment_status'] = state
         if state == 'verified':
-            return step('observed', 'verify_local_report', 'job_result', request_id=key+'-batch')
+            return step('observed', 'verify_local_report', 'experiment_report', experiment_id=key)
         if state in ('closed', 'review', 'stop_requested') or status.get('stop_requested'):
             prior = status.get('next_receipt')
             if prior:

@@ -552,6 +552,18 @@ class Evidence(TestCase):
             self.assertEqual(recent_tools(log, 0), 'handshake_seen')
             self.assertEqual(recent_tools(log, log.stat().st_mtime + 1), 'unknown')
 
+    def test_cooperative_stop_interrupts_resource_sampling_without_shortening_success(self):
+        calls = []
+        def stop():
+            if len(calls)==4:
+                raise Denied('operator_stop')
+        with self.assertRaisesRegex(Denied,'operator_stop'):
+            headroom(8192,lambda:9000,iter(range(121)).__next__,calls.append,check=stop)
+        self.assertEqual(len(calls),4)
+        calls.clear()
+        self.assertEqual(headroom(8192,lambda:9000,iter(range(121)).__next__,calls.append,check=lambda:None),9000)
+        self.assertEqual(len(calls),120)
+
     def test_headroom(self):
         self.assertEqual(headroom(8192, lambda: 8192, iter(range(121)).__next__, lambda _: None), 8192)
         with self.assertRaisesRegex(Denied, 'sampling_gap'):
@@ -568,7 +580,7 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','collect_results','wait_experiment','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','collect_results','experiment_report','wait_experiment','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)

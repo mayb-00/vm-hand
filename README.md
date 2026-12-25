@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0.dev16 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0.dev17 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 从源码构建 Windows 操作包
 
@@ -42,6 +42,8 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 已审核的命令行程序可通过 `guest/CommandResult.cs` 回收退出码和两路原始输出。`collect_results` 离线核对多个产物，`export-results` 仅供本机操作者导出。需要恢复环境时，先校验所有成果，再由单独授权的 `operator/finish.py` 保留新救援节点并回到锚点，详见[恢复边界](docs/recovery.md)。恢复后若工作站只显示空白主窗口，`desktop_open` 可单独选择关机目标，不会请求开机。
 
+`experiment_report lab project01`（MCP 同名）可在关机和撤权后根据原编号重新核对工作包、九步回执、报告与已记录的冷恢复。`recovery.status=not_recorded` 表示未见此实验单独的恢复记录，并不代表失败或已恢复。`held` 是查询时的目标占用状态，`review_required` 也受它影响。`summary_sha256` 是去除 `ok` 和摘要字段后按键排序、无空格 ASCII JSON 的校验值，不是签名，也不是当前电源、桌面或磁盘状态证明。
+
 模型只需工作包编号：`experiment_status` 看是否开放，`run_experiment` 提交一次，断开后用同一编号复查，必要时 `stop_experiment` 请求协作停止。运行入口仅在[明确分离的双策略](docs/jobs.md#让模型用一个编号请求已审核的实验)下开放，模型不持有签发权限。
 
 ## 接入模型
@@ -61,7 +63,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 可以先对模型说：**“检查 lab 是否正在运行，说明哪些操作受限，不要启动它。”**
 
-`guide(vm="lab", goal="running")` 区分已运行、冷启动、恢复挂起和权限不足。`next_call` 至多包含一个只读工具及参数，不会建议直接写入。目标可选 `running`、`off`、`suspended`、`panel`、`file_trial`、`file_sample`、`tools_trial`、`tools_window`、`tools_transfer`、`tools_form`、`tools_inventory`、`workspace_push`、`workspace_pull`、`workspace_run`、`workspace_clear`、`link_up`、`link_down` 或 `checkpoint`。网卡目标还会说明反向操作是否获准（`reverse_allowed`），并不自动执行。多项操作后可用 `reconcile(vm="lab", request_ids=["example01", "example02"])` 一次核查原始回执，不接触来宾。断线时指定 `goal="recover"` 和原 `request_id`，不换号。`status=observed` 只描述电源，不代表工作环境就绪。
+`guide(vm="lab", goal="running")` 区分已运行、冷启动、恢复挂起和权限不足。`next_call` 至多包含一个只读工具及参数，不会建议直接写入。目标可选 `experiment`、`desktop_open`、`running`、`off`、`suspended`、`panel`、`file_trial`、`file_sample`、`tools_trial`、`tools_window`、`tools_transfer`、`tools_form`、`tools_batch_form`、`tools_session`、`tools_inventory`、`workspace_push`、`workspace_pull`、`workspace_run`、`workspace_batch`、`workspace_clear`、`link_up`、`link_down` 或 `checkpoint`。网卡目标还会说明反向操作是否获准（`reverse_allowed`），并不自动执行。多项操作后可用 `reconcile(vm="lab", request_ids=["example01", "example02"])` 一次核查原始回执，不接触来宾。断线时指定 `goal="recover"` 和原 `request_id`，不换号。对于电源目标，`status=observed` 只描述电源，不代表工作环境就绪。对于实验目标，请继续读取报告，单独判断结果及恢复状态。
 
 ```powershell
 & $hand --config $cfg guide lab running
@@ -79,7 +81,14 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `receipt` | `vm, request_id` | 查之前的动作及阶段，断连后先用这个 |
 | `baseline_check` | `vm, node` | 核对操作者已登记的快照及其祖先的元数据，不创建或恢复快照 |
 | `restore_review` | `vm, anchor, safety` | 只核对两个已验证的关机快照请求编号及其父子关系 |
-| `job_result` | `vm, request_id, cross_check?` | 配置串口时可用；可要求同时核验本地与来宾的结果，不重跑、不解除暂停 |
+| `reconcile` | `vm, request_ids` | 离线复核最多 64 份回执，不自动解除 hold |
+| `experiment_status` | `vm, experiment_id` | 实验邀请、进度、实测环境或结果校验状态 |
+| `run_experiment` | `vm, experiment_id` | 仅在邀请策略中提供，向已在等待的操作者发出一次启动请求 |
+| `wait_experiment` | `vm, experiment_id, seconds?` | 等待原邀请结束或停止，超时返回已有证据，不重新派发 |
+| `stop_experiment` | `vm, experiment_id` | 仅在邀请策略中提供，请求合作停止，不强制结束进程 |
+| `experiment_report` | `vm, experiment_id` | 复核完整实验与冷恢复的独立证据，返回脱敏摘要 |
+| `collect_results` | `vm, experiment_id` | 验证多产物并按槽位返回字节数和摘要，不返回内容 |
+| `job_result` | `vm, request_id, cross_check?` | 离线验证工作包和报告；串口文件作业可额外交叉核对来宾结果，不重跑、不解除暂停 |
 | `apply` | `vm, action, request_id` | 只在策略允许至少一种动作时注册；每个请求最多派发一次 |
 | `guest_status` | `vm` | 只用于新版来宾 S 会话：取得会话计时、控制台输入桌面和网络可用性标志；CLI `--window` 额外执行 900 秒双端计时检查 |
 | `guest_ping` | `vm, transport_only?` | 无需密码。默认检查已开启的 R/C/J 会话，`transport_only=true` 仅连接并核验宿主串口端点，不发送数据。不要在 U 登记或其他作业期间占用管道 |
