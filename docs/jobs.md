@@ -74,6 +74,16 @@ python -I operator/cycle.py --config <策略绝对路径> lab project01 --experi
 
 `powershell -NoProfile -File guest/surface.ps1 -Output <全新目录>` 只编译一个完整示例工作包。审查 `SurfaceDemo.cs` 和 `SurfaceCheck.cs`，使用 `workspace-stage` 打包后走上面的冷启动实验。示例在另一个进程输入 `Orchid 42`，启用大写并执行，回读后正常关闭，报告固定为 ASCII `ORCHID 42` 加一个 LF。`-Fixture` 是独立的非管理员本地自测构建，在临时非输入桌面上测试相同控件及反例，不能作为来宾交付包。
 
+### 显式程序、退出码与标准流
+
+在审核项目中编译 `guest/CommandResult.cs` 和 `guest/Outputs.cs`，使用 `CommandResult.Run(绝对程序路径, 已审核参数字符串, 等待毫秒数)`。仅用于可信项目中明确选择的系统工具或已核验程序，不是程序白名单或沙箱。不要接收模型命令行、使用解释器拼接命令或传入秘密。直接启动而不使用 Shell，关闭标准输入，同时读取两个原始字节流，各限 512 KiB，超限拒绝而非截断。进程等待上限 30 秒，另有两个读流线程各 1 秒收尾。超时不杀不重试，不保证子进程已退出，仍须检查现场。`result.Collect()` 按退出码（小端 Int32）、stdout、stderr 三个槽位写报告。项目必须独立判断预期退出码和内容，注意封装总长限制及整个作业的 45 秒预算。
+
+### 多文件结果
+
+将 `guest/Outputs.cs` 一同编译进受审核的 `Experiment.exe`，例如 `Outputs.Collect(csvBytes, binaryBytes, new byte[0]);`。在所有工作完成后调用一次，正常退出 0。保持原来的单文件传输和双重校验；不接收来宾指定的宿主路径。宿主独立计算预期 `report.bin`：ASCII `VHO1`、4 字节小端槽位数，随后按顺序为每个槽位写 4 字节小端长度和原始内容。1–32 个槽位、封装后总长最多 1 MiB，可包含空文件。普通报告仍可使用 `job_result`，不能当多文件报告解析。
+
+九步完成后，CLI/MCP `collect_results(vm, experiment_id)` 离线复核整轮与报告，返回从 0 开始的各槽位长度和 SHA-256，不返回内容。操作者可另外运行 `vm-hand --config <策略> export-results lab project01`，独占创建账本中的 `lab.project01.outputs/00.bin` 等并逐一回读。导出只在返回成功后可用，不覆盖已有或部分导出。输出永远视为不受信任的数据，不在宿主执行。
+
 ## 传入已登记样本
 
 `file_sample` 复用 J 会话和固定文件工作程序，另行授权。输入只允许操作者选定的非敏感二进制样本（1～65536 字节）；不接收模型指定的路径或内容。使用完全独立的本地目录，把文件命名为 `VMHAND-SAMPLE.bin`。先核验内容并用 `Get-FileHash` 取得 SHA-256，转为小写。在已有的 `[vm.lab]` 内授予 `actions = ["file_sample"]`，另加：

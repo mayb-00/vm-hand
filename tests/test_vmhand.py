@@ -565,7 +565,7 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','collect_results','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)

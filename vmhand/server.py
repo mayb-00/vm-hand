@@ -53,6 +53,11 @@ def server(engine):
         return engine.call('receipt', vm=vm, request_id=request_id)
 
     @app.tool(annotations=read)
+    async def collect_results(vm: str, experiment_id: str) -> dict[str, Any]:
+        """Verify a completed multi-output experiment offline. Return slot sizes and hashes, never bytes or paths."""
+        return await to_thread(engine.call, 'collect_results', vm=vm, experiment_id=experiment_id)
+
+    @app.tool(annotations=read)
     async def experiment_status(vm: str, experiment_id: str) -> dict[str, Any]:
         """Review a cold experiment by its original workspace key. Offline, no dispatch. Only status verified means complete."""
         return await to_thread(engine.call, 'experiment_status', vm=vm, experiment_id=experiment_id)

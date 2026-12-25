@@ -14,6 +14,7 @@ def main():
                          'guest_ping': ('vm',), 'guest_status': ('vm',),
                          'restore_review': ('vm', 'anchor', 'safety'),
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
+                         'collect_results': ('vm', 'experiment_id'), 'export-results': ('vm', 'experiment_id'),
                          'experiment_status': ('vm', 'experiment_id'), 'run_experiment': ('vm', 'experiment_id'),
                          'stop_experiment': ('vm', 'experiment_id'), 'receipt': ('vm', 'request_id'), 'job_result': ('vm', 'request_id'), 'wait': ('vm', 'goal')}.items():
         cmd = commands.add_parser(name)
@@ -72,7 +73,16 @@ def main():
         from .server import server
         server(engine).run(transport='stdio')
         return 0
-    if tool == 'workspace-stage':
+    if tool == 'export-results':
+        from .outputs import collect
+        from .policy import Denied
+        try:
+            result = dict(ok=True, **collect(engine, args['vm'], args['experiment_id'], export=True))
+        except Denied as error:
+            result = dict(ok=False, reason=str(error))
+        except Exception:
+            result = dict(ok=False, reason='export_unconfirmed')
+    elif tool == 'workspace-stage':
         from .workspace import stage
         from .policy import Denied
         try:

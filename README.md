@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0.dev13 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0.dev15 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 从源码构建 Windows 操作包
 
@@ -39,6 +39,8 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 要在多次调用间保留真实项目文件，可使用[项目工作包](docs/jobs.md#项目工作包)。通过独立的 `workspace_push`、`workspace_pull`、`workspace_clear` 传入、回收和清理归档；文件操作无需登录交互桌面。另行授权的 `workspace_run` 可在已登录的普通交互环境中执行经审核归档内的 `Experiment.exe`，取回报告并独立校验。无需使用已登录桌面时，另有 `workspace_batch`：以同一来宾身份降低权限，显式使用新建的独立桌面。可先单独授权 `tools_batch_form` 检查该路径。批处理不解锁 Windows，也不是交互任务的自动降级。执行不是文件传输的一部分。需要一次完成桌面线索检查、部署、回收、运行、报告验证和清理时，可用 `operator/project.py`，默认仅预检。
 
 从已关机的实验机开始，可使用 `operator/cycle.py --experiment` 走完整的九步流程，验证独立预期结果后才清理和关机。需要操作另一个 Win32 进程时，参见[非视觉应用示例](docs/jobs.md#非视觉操作单独的-win32-应用)。
+
+已审核的命令行程序可通过 `guest/CommandResult.cs` 回收退出码和两路原始输出。`collect_results` 离线核对多个产物，`export-results` 仅供本机操作者导出。需要恢复环境时，先校验所有成果，再由单独授权的 `operator/finish.py` 保留新救援节点并回到锚点，详见[恢复边界](docs/recovery.md)。恢复后若工作站只显示空白主窗口，`desktop_open` 可单独选择关机目标，不会请求开机。
 
 模型只需工作包编号：`experiment_status` 看是否开放，`run_experiment` 提交一次，断开后用同一编号复查，必要时 `stop_experiment` 请求协作停止。运行入口仅在[明确分离的双策略](docs/jobs.md#让模型用一个编号请求已审核的实验)下开放，模型不持有签发权限。
 

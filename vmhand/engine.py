@@ -108,7 +108,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'experiment_status', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_status', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -125,6 +125,10 @@ class Engine:
             return {'ok': False, 'reason': 'invalid_input'}
         except Exception:
             return {'ok': False, 'reason': 'local_error'}
+
+    def collect_results(self, vm, experiment_id):
+        from .outputs import collect
+        return collect(self, vm, experiment_id)
 
     def experiment_status(self, vm, experiment_id):
         from . import experiment, queue
