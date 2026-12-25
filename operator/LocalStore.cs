@@ -72,7 +72,13 @@ namespace VmHand.Operator {
         internal void Save(byte[] clear) {
             Check(!Exists());
             var blob = ProtectedData.Protect(clear,scope,DataProtectionScope.CurrentUser);
-            using (var f = new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+            // Elevated test runners can assign the Administrators group as the default
+            // owner even inside a private directory. Bind the file at creation too.
+            var acl=new FileSecurity();
+            acl.SetOwner(sid);
+            acl.SetAccessRuleProtection(true,false);
+            acl.AddAccessRule(new FileSystemAccessRule(sid,FileSystemRights.FullControl,AccessControlType.Allow));
+            using (var f = new FileStream(file,FileMode.CreateNew,FileSystemRights.Write,FileShare.None,4096,FileOptions.None,acl)) {
                 f.Write(blob,0,blob.Length); f.Flush(true);
             }
             var copy=Read();
