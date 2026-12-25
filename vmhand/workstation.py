@@ -237,6 +237,9 @@ class Workstation:
             return self.guest_panel(vm, cancel=True)
         if action == 'file_trial':
             return self.file_trial(vm, execute=True, token=token)
+        if action == 'tools_trial':
+            from .broker import run as run_trial
+            return run_trial(self, vm)
         raise Denied('unsupported')
 
     def wait(self, vm, goal, seconds):

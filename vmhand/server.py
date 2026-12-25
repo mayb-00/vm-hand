@@ -5,7 +5,7 @@ from typing import Any, Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-Action = Literal['start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial']
+Action = Literal['start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'tools_trial']
 Goal = Literal['running', 'off', 'suspended']
 Intent = Literal['running', 'off', 'suspended', 'panel', 'file_trial', 'checkpoint', 'recover']
 

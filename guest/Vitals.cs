@@ -22,7 +22,7 @@ namespace VmHand {
             if (samples!=0 && ms-last<500) return;
             gap=Math.Max(gap,ms-last);last=ms;samples++;
         }
-        static char Desktop() {
+        internal static char Desktop() {
             uint id=WTSGetActiveConsoleSessionId();
             if (id==0xffffffff) return 'U';
             using (var process=Process.GetCurrentProcess()) if (id==0 || process.SessionId!=id) return 'N';
@@ -34,7 +34,7 @@ namespace VmHand {
                 return String.Equals(name.ToString(),"Default",StringComparison.OrdinalIgnoreCase) ? 'Y' : 'N';
             } finally { CloseDesktop(desk); }
         }
-        static char Link() {
+        internal static char Link() {
             try { return NetworkInterface.GetIsNetworkAvailable() ? 'Y' : 'N'; }
             catch (NetworkInformationException) { return 'U'; }
         }

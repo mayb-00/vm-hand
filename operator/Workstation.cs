@@ -33,7 +33,9 @@ namespace VmHand.Operator {
         [DllImport(Lib)] static extern int VixVM_DeleteFileInGuest(int vm,byte[] path,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern int VixVM_CopyFileFromHostToGuest(int vm,byte[] from,byte[] to,int options,int props,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern int VixVM_CopyFileFromGuestToHost(int vm,byte[] from,byte[] to,int options,int props,IntPtr callback,IntPtr data);
-        sealed class Transfer : ITransfer {
+        [DllImport(Lib)] static extern int VixVM_RunProgramInGuest(int vm,byte[] program,IntPtr arguments,int flags,int props,IntPtr callback,IntPtr data);
+        [DllImport(Lib,EntryPoint="VixJob_Wait")] static extern ulong WaitForExitCode(int job,int prop,ref long code,int end);
+        sealed class Transfer : ITrial {
             readonly int vm;
             static readonly IntPtr Null=IntPtr.Zero;
             internal Transfer(int handle) { vm=handle; }
@@ -46,6 +48,9 @@ namespace VmHand.Operator {
             }
             public void Fetch(string remote,string local) {
                 Finish(VixVM_CopyFileFromGuestToHost(vm,PathBytes(remote),PathBytes(local),0,0,Null,Null),0);
+            }
+            public int RunFixed(string name) {
+                return Finish(VixVM_RunProgramInGuest(vm,PathBytes(name),Null,0,0,Null,Null),-2);
             }
             public void Remove(string name) { Finish(VixVM_DeleteFileInGuest(vm,PathBytes(name),Null,Null),0); }
         }
@@ -72,6 +77,11 @@ namespace VmHand.Operator {
                 int result;
                 LocalStore.Check(VixJob_GetError(job)==0);
                 if (kind==0) return 0;
+                if (kind==-2) {
+                    long exit=0;
+                    LocalStore.Check(WaitForExitCode(job,3018,ref exit,0)==0);
+                    return checked((int)exit);
+                }
                 if (kind==-1) {
                     LocalStore.Check(VixJob_Wait(job,3011,out result,0)==0 && (result==0 || result==1));
                     return result;
@@ -97,7 +107,8 @@ namespace VmHand.Operator {
             return total;
         }
         internal int Power(byte[] secret) { return Query(secret,false); }
-        internal void CheckGuest(byte[] secret, byte[] pair, string trialFolder=null) {
+        internal int CheckGuest(byte[] secret, byte[] pair, string trialFolder=null, bool program=false) {
+            int result=0;
             int cut=Array.IndexOf(pair,(byte)10);
             LocalStore.Check(cut>0 && cut<=128 && cut<pair.Length-2 && pair[pair.Length-1]==0);
             byte[] user=new byte[cut+1];
@@ -106,11 +117,16 @@ namespace VmHand.Operator {
             try {
                 Query(secret,false,delegate(int handle) {
                     if (trialFolder!=null) Finish(VixVM_WaitForToolsInGuest(handle,12,IntPtr.Zero,IntPtr.Zero),0);
-                    Finish(VixVM_LoginInGuest(handle,user,IntPtr.Add(pin.AddrOfPinnedObject(),cut+1),0,IntPtr.Zero,IntPtr.Zero),0);
+                    // A Tools service session is not the signed-in user's desktop. Never fall back.
+                    const int RequireInteractiveEnvironment=0x08;
+                    Finish(VixVM_LoginInGuest(handle,user,IntPtr.Add(pin.AddrOfPinnedObject(),cut+1),
+                        program ? RequireInteractiveEnvironment : 0,IntPtr.Zero,IntPtr.Zero),0);
                     try {
-                        if (trialFolder!=null) Exchange.Run(new Transfer(handle),trialFolder);
+                        if (program) result=Exchange.ProgramTrial(new Transfer(handle),trialFolder);
+                        else if (trialFolder!=null) Exchange.Run(new Transfer(handle),trialFolder);
                     } finally { Finish(VixVM_LogoutFromGuest(handle,IntPtr.Zero,IntPtr.Zero),0); }
                 });
+                return result;
             } finally { pin.Free(); Array.Clear(user,0,user.Length); }
         }
         internal int Query(byte[] secret,bool facts,Action<int> check=null) {

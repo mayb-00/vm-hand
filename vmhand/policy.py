@@ -8,7 +8,7 @@ import tomllib
 
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
-ACTIONS = ('start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial')
+ACTIONS = ('start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'tools_trial')
 
 
 class Denied(Exception):
@@ -37,6 +37,15 @@ def digest(path):
 
 
 @dataclass(frozen=True)
+class Broker:
+    helper: Path
+    vault: Path
+    helper_hash: str
+    vix_hash: str
+    baseline: int
+
+
+@dataclass(frozen=True)
 class Target:
     name: str
     vmx: Path
@@ -44,6 +53,7 @@ class Target:
     min_free_mib: int
     gui_start: bool
     pipe: str | None = None
+    broker: Broker | None = None
 
 
 @dataclass(frozen=True)
@@ -89,7 +99,7 @@ def load(path):
     for name, spec in raw['vm'].items():
         require(NAME.fullmatch(name) and isinstance(spec, dict))
         require(not re.fullmatch('con|prn|aux|nul|com[0-9]|lpt[0-9]', name))
-        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start', 'pipe'})
+        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start', 'pipe', 'broker'})
         vmx = checked_path(spec['vmx'])
         require(vmx.suffix.lower() == '.vmx' and vmx.parent != state and not state.is_relative_to(vmx.parent))
         require(all(not os.path.samefile(vmx, t.vmx) and vmx.parent != t.vmx.parent for t in targets.values()))
@@ -103,5 +113,18 @@ def load(path):
             require(isinstance(pipe, str) and re.fullmatch('[0-9a-f]{32}', pipe) and 'vmx' in hashes)
             require(all(t.pipe != pipe for t in targets.values()))
         require(not {'cancel_sysprep', 'file_trial', 'desktop_shutdown'}.intersection(acts) or pipe is not None)
-        targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe)
+        broker = None
+        require(('broker' in spec) == ('tools_trial' in acts))
+        if 'broker' in spec:
+            b = spec['broker']
+            require(isinstance(b, dict) and set(b) == {'helper', 'vault', 'helper_hash', 'vix_hash', 'baseline'})
+            helper = checked_path(b['helper'])
+            vault = checked_path(b['vault'], True)
+            require(helper.name == 'VMHand.Local.exe' and type(b['baseline']) is int and b['baseline'] > 0)
+            require(all(isinstance(b[k], str) and re.fullmatch('[0-9a-f]{64}', b[k]) for k in ('helper_hash', 'vix_hash')))
+            require(all(not vault.is_relative_to(d) and not d.is_relative_to(vault)
+                        for d in (root, vmx.parent, state, helper.parent)))
+            require(not helper.is_relative_to(vmx.parent) and not helper.is_relative_to(state))
+            broker = Broker(helper, vault, b['helper_hash'], b['vix_hash'], b['baseline'])
+        targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe, broker)
     return Policy(root, hashes, state, targets, path, identity)

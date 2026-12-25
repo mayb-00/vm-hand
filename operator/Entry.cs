@@ -64,10 +64,17 @@ namespace VmHand.Operator {
                         MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
                     old.Forget(); return 0;
                 }
-                if (verb=="guest-transfer") {
-                    if (MessageBox.Show("仅本次使用此虚拟机的两份凭据，验证 VMware Tools 文件往返？\n"+
-                        "登录一次，在来宾 Windows 临时目录新建 4096 字节随机文件，回收核验后仅删除本次文件并退出 API 会话。失败可能留下临时文件。不会启动程序或解锁桌面。\n"+path,
-                        "VM Hand · 一次文件验证",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
+                if (verb=="guest-transfer" || verb=="guest-trial") {
+                    bool program=verb=="guest-trial";
+                    string question=program ? "仅本次使用两份凭据，连接已登录的交互环境并运行一次内置测试？\n必须使用现有交互环境，失败时不改用服务会话。\n"+
+                        "通过 VMware Tools 发送固定的 VM Hand 测试程序，回读校验后运行。普通权限下验证 4096 字节临时文件，并返回交互环境、输入桌面与网络可用标志。不会解锁桌面、安装软件或访问外网。完成后复核并删除测试程序，退出 API 会话。失败可能留下临时文件。" :
+                        "仅本次使用此虚拟机的两份凭据，验证 VMware Tools 文件往返？\n"+
+                        "登录一次，在来宾 Windows 临时目录新建 4096 字节随机文件，回收核验后仅删除本次文件并退出 API 会话。失败可能留下临时文件。不会启动程序或解锁桌面。";
+                    var confirmation=System.Diagnostics.Stopwatch.StartNew();
+                    if (MessageBox.Show(question+"\n请在 60 秒内确认。\n"+path,program ? "VM Hand · 交互环境验证" : "VM Hand · 一次文件验证",
+                        MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
+                    if (confirmation.ElapsedMilliseconds>=60000) return 10;
+                    int outcome;
                     var machine=new LocalStore(root,path,false);
                     var account=new LocalStore(root,path,false,true);
                     LocalStore.Check(machine.Exists() && account.Exists());
@@ -77,13 +84,13 @@ namespace VmHand.Operator {
                     try {
                         using (var api=new Workstation(args[3],args[4],path)) {
                             key=machine.Read(); pair=account.Read();
-                            api.CheckGuest(key,pair,folder);
+                            outcome=api.CheckGuest(key,pair,folder,program);
                         }
                     } finally {
                         if (key!=null) Array.Clear(key,0,key.Length);
                         if (pair!=null) Array.Clear(pair,0,pair.Length);
                     }
-                    Directory.Delete(folder,false); return 31;
+                    Directory.Delete(folder,false); return program ? outcome : 31;
                 }
                 if (verb!="enroll" && verb!="power" && verb!="host-check" && verb!="facts") return 2;
                 if (verb=="facts" && MessageBox.Show("仅本次使用已保存的 VMware 凭据，读取电源、Tools 状态与快照总数？\n不会读取名称、登录来宾或改变快照。\n"+path,

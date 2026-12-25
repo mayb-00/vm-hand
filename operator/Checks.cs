@@ -5,18 +5,26 @@ using System.Text;
 
 namespace VmHand.Operator {
     internal static class Checks {
-        sealed class Fake : ITransfer {
+        sealed class Fake : ITrial {
+            internal bool program;
+            public int RunFixed(string path) {
+                LocalStore.Check(program && path==name && trace=="?S?F");trace+="R";
+                if (fault=="timeout") throw new IOException();
+                if (fault=="replaced") payload[0]^=1;
+                return 117;
+            }
             internal string fault,trace="",name;
             byte[] payload;
             public bool Exists(string path) {
-                LocalStore.Check(System.Text.RegularExpressions.Regex.IsMatch(path,@"\AC:\\Windows\\Temp\\vmhand-[0-9a-f]{32}\.bin\z"));
+                LocalStore.Check(System.Text.RegularExpressions.Regex.IsMatch(path,@"\AC:\\Windows\\Temp\\vmhand-[0-9a-f]{32}\."+(program ? "exe" : "bin")+@"\z"));
                 if (name==null) name=path;
                 LocalStore.Check(path==name);trace+="?";
                 return fault=="busy" || payload!=null;
             }
             public void Send(string local,string remote) {
                 LocalStore.Check(remote==name && payload==null);trace+="S";
-                payload=File.ReadAllBytes(local); LocalStore.Check(payload.Length==4096);
+                payload=File.ReadAllBytes(local);
+                LocalStore.Check(program ? payload[0]=='M' && payload[1]=='Z' : payload.Length==4096);
                 if (fault=="lost") throw new IOException();
             }
             public void Fetch(string remote,string local) {
@@ -30,6 +38,17 @@ namespace VmHand.Operator {
             }
         }
         static void Trials(string folder) {
+            foreach (string fault in new string[]{"ok","timeout","replaced","corrupt"}) {
+                string sub=Path.Combine(folder,"exe-"+fault);Directory.CreateDirectory(sub);
+                var fake=new Fake { fault=fault,program=true };int result=0;
+                try { result=Exchange.ProgramTrial(fake,sub); }
+                catch (InvalidOperationException) { }
+                catch (IOException) { }
+                LocalStore.Check(result==(fault=="ok" ? 117 : 0));
+                string trace=fault=="ok" ? "?S?FR?FD?" : fault=="timeout" ? "?S?FR" : fault=="corrupt" ? "?S?F" : "?S?FR?F";
+                LocalStore.Check(fake.trace==trace);
+                Directory.Delete(sub,true);
+            }
             foreach (string fault in new string[]{"ok","busy","lost","corrupt","kept"}) {
                 string sub=Path.Combine(folder,fault);Directory.CreateDirectory(sub);
                 var fake=new Fake { fault=fault }; bool complete=false;

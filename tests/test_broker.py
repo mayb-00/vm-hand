@@ -1,0 +1,89 @@
+from pathlib import Path
+import subprocess
+import tempfile
+from unittest import TestCase
+from unittest.mock import patch
+
+from vmhand.engine import Engine
+from vmhand.policy import Denied, digest, load
+
+
+class BrokerTest(TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        for sub in ['guest', 'vault', 'provider', 'bin', 'ledger']:
+            (root/sub).mkdir()
+        self.app = root/'bin/VMHand.Local.exe'
+        self.dll = root/'provider/vix.dll'
+        vmx = root/'guest/test.vmx'
+        for item in self.app, self.dll, vmx:
+            item.write_bytes(item.name.encode('ascii'))
+        base = root.as_posix()
+        self.cfg = root/'operator.toml'
+        self.text = f'''workstation = "{base}/provider"
+state = "{base}/ledger"
+[hashes]
+vmrun = "{'a'*64}"
+vmware = "{'b'*64}"
+[vm.test]
+vmx = "{vmx.as_posix()}"
+actions = ["tools_trial"]
+[vm.test.broker]
+helper = "{self.app.as_posix()}"
+vault = "{base}/vault"
+helper_hash = "{digest(self.app)}"
+vix_hash = "{digest(self.dll)}"
+baseline = 2
+'''
+        self.cfg.write_text(self.text, encoding='utf8')
+        self.engine = Engine(load(self.cfg))
+        runner = self.engine.backend
+        self.enterContext(patch.object(runner, 'vmrun', return_value=f'Total running VMs: 1\n{vmx}\n'.encode()))
+        self.enterContext(patch.object(runner, 'status', return_value={'power':'running'}))
+        self.enterContext(patch('vmhand.broker.verify_publisher'))
+        self.base = self.enterContext(patch('vmhand.broker.baseline.review', return_value={'current':True, 'status':'metadata_matched'}))
+        self.process = self.enterContext(patch('vmhand.broker.subprocess.Popen'))
+
+    def call(self):
+        return self.engine.call('apply', vm='test', action='tools_trial', request_id='trialabc')
+
+    def test_fixed_invocation_and_receipt(self):
+        self.process.return_value.wait.return_value = 117
+        self.assertEqual(self.engine.plan('test','tools_trial')['expect'], 'interactive_trial_verified')
+        self.process.assert_not_called()
+        self.assertEqual(self.call()['stage'], 'verified')
+        self.assertTrue(self.call()['prior'])
+        self.process.assert_called_once()
+        args = self.process.call_args.args[0]
+        self.assertEqual((args[0],args[1],args[4]), (self.app,'guest-trial',self.dll))
+        self.assertFalse(self.process.call_args.kwargs['shell'])
+        self.assertNotIn('vault', str(self.call()))
+
+    def test_timeout_never_dispatches_twice(self):
+        self.process.return_value.wait.side_effect = subprocess.TimeoutExpired('fixture', 1)
+        self.assertEqual(self.call()['reason'], 'operator_pending')
+        self.assertTrue(self.call()['held'])
+        self.process.assert_called_once()
+        self.process.return_value.kill.assert_not_called()
+
+    def test_refused_token_is_not_success(self):
+        self.process.return_value.wait.return_value = 81
+        self.assertEqual(self.call()['reason'], 'ordinary_token_required')
+        self.assertEqual(self.call()['stage'], 'unconfirmed')
+        self.process.assert_called_once()
+
+    def test_requires_pinned_artifacts_and_current_baseline(self):
+        self.base.return_value['current'] = False
+        self.assertEqual(self.call()['reason'], 'baseline_changed')
+        self.app.write_bytes(b'replaced')
+        self.assertEqual(self.call()['reason'], 'binary_changed')
+        self.process.assert_not_called()
+
+    def test_closed_schema(self):
+        for text in [self.text.replace('"tools_trial"',''), self.text.split('[vm.test.broker]')[0],
+                     self.text+'program="other"\n', self.text.replace('/vault"','/ledger"')]:
+            self.cfg.write_text(text, encoding='utf8')
+            with self.assertRaises(Denied):
+                load(self.cfg)

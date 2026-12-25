@@ -9,12 +9,17 @@ $common=@('/nologo','/platform:x64','/warnaserror+','/optimize+','/codepage:6500
 $exchange=Join-Path $PSScriptRoot 'Exchange.cs'
 $store=Join-Path $PSScriptRoot 'LocalStore.cs'
 $facts=Join-Path $PSScriptRoot 'Facts.cs'
+$trial=Join-Path $dest 'FixedTrial.exe'
+$guest=Join-Path $PSScriptRoot '..\guest'
+& $csc @common '/target:winexe' "/out:$trial" (Join-Path $guest 'Trial.cs') (Join-Path $guest 'Vitals.cs')
+if ($LASTEXITCODE) {throw 'Trial build failed'}
+$resource="/resource:$trial,VMHand.FixedTrial"
 $test=Join-Path $dest 'StoreChecks.exe'
-& $csc @common "/out:$test" $store $facts $exchange (Join-Path $PSScriptRoot 'Checks.cs')
+& $csc @common "/out:$test" $resource $store $facts $exchange (Join-Path $PSScriptRoot 'Checks.cs')
 if ($LASTEXITCODE) {throw 'Fixture build failed'}
 & $test $dest
 if ($LASTEXITCODE) {throw 'Fixture failed'}
 $wpf=Join-Path $fw 'WPF'
 $app=Join-Path $dest 'VMHand.Local.exe'
-& $csc @common '/target:winexe' "/out:$app" "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" '/r:System.Xaml.dll' $store $facts $exchange (Join-Path $PSScriptRoot 'Workstation.cs') (Join-Path $PSScriptRoot 'Entry.cs') (Join-Path $PSScriptRoot 'GuestEntry.cs')
+& $csc @common '/target:winexe' "/out:$app" $resource "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" '/r:System.Xaml.dll' $store $facts $exchange (Join-Path $PSScriptRoot 'Workstation.cs') (Join-Path $PSScriptRoot 'Entry.cs') (Join-Path $PSScriptRoot 'GuestEntry.cs')
 if ($LASTEXITCODE) {throw 'Operator build failed'}

@@ -8,7 +8,8 @@ from . import catalog, history, recovery, saved
 from .policy import ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
-GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified'}
+GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified',
+         'tools_trial': 'interactive_trial_verified'}
 BOOT = ('start', 'resume')
 PRE = {'start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
 POST = {'start': 'running', 'resume': 'running', 'shutdown': 'off', 'desktop_shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
@@ -23,6 +24,8 @@ def readiness(action, status, target):
         return 'wrong_power_state'
     if action == 'desktop_shutdown':
         return 'check_interactive_desktop'
+    if action == 'tools_trial':
+        return 'local_confirmation_required'
     if action in GUEST:
         return 'check_guest_panel' if action == 'cancel_sysprep' else 'check_job_session'
     if action in BOOT and status['host_available_mib'] < target.min_free_mib:
@@ -129,7 +132,8 @@ class Engine:
         if isinstance(status['snapshots'], int) and status['catalog'].get('count', status['snapshots']) != status['snapshots']:
             status['catalog'] = {'status': 'inconsistent'}
         status['actions'] = {action: readiness(action, status, target) for action in ACTIONS
-                             if (action not in GUEST and action != 'desktop_shutdown') or target.pipe}
+                             if (target.broker if action == 'tools_trial' else
+                                 (action not in GUEST and action != 'desktop_shutdown') or target.pipe)}
         return status
 
     def guest_status(self, vm, *, window=False):
@@ -212,6 +216,9 @@ class Engine:
             self.backend.desktop_shutdown(target, execute=False)
         if action == 'file_trial':
             self.backend.file_trial(target, execute=False)
+        if action == 'tools_trial':
+            from .broker import review
+            review(self.backend, target)
         expected = GUEST.get(action, POST[action])
         return dict(vm=vm, action=action, expect=expected, start_window_seconds=120 if action in BOOT else 0)
 

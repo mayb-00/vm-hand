@@ -10,7 +10,45 @@ namespace VmHand.Operator {
         void Fetch(string remote,string local);
         void Remove(string name);
     }
+    internal interface ITrial : ITransfer {
+        int RunFixed(string name);
+    }
     internal static class Exchange {
+        internal static int ProgramTrial(ITrial api,string folder) {
+            LocalStore.Local(folder,true);
+            string id="vmhand-"+Guid.NewGuid().ToString("N");
+            string remote=@"C:\Windows\Temp\"+id+".exe";
+            string source=Path.Combine(folder,id+".out");
+            string output=Path.Combine(folder,id+".in");
+            long size;
+            int result=0;
+            using (var resource=typeof(Exchange).Assembly.GetManifestResourceStream("VMHand.FixedTrial")) {
+                LocalStore.Check(resource!=null && resource.Length>0 && resource.Length<=65536);
+                size=resource.Length;
+                using (var file=new FileStream(source,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                    resource.CopyTo(file); file.Flush(true);
+                }
+            }
+            string expected=LocalStore.Hash(source);
+            LocalStore.Check(!api.Exists(remote));
+            api.Send(source,remote);
+            for (int pass=0;pass<2;pass++) {
+                string copy=output+pass;
+                LocalStore.Check(api.Exists(remote) && !File.Exists(copy) && !Directory.Exists(copy));
+                api.Fetch(remote,copy);
+                LocalStore.Check(new FileInfo(LocalStore.Local(copy,false)).Length==size &&
+                    LocalStore.Hash(copy)==expected && LocalStore.Hash(source)==expected);
+                File.Delete(copy);
+                if (pass==0) {
+                    int code=api.RunFixed(remote);
+                    LocalStore.Check((code>=80 && code<=83) || (code>=109 && code<=117));
+                    result=code;
+                }
+            }
+            api.Remove(remote);LocalStore.Check(!api.Exists(remote));
+            File.Delete(source);LocalStore.Check(!File.Exists(source));
+            return result;
+        }
         internal static void Run(ITransfer api, string folder) {
             LocalStore.Local(folder,true);
             string id="vmhand-"+Guid.NewGuid().ToString("N");
