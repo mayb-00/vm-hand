@@ -223,6 +223,54 @@ baseline = 2
         self.assertTrue(self.engine.call('job_result',vm='test',request_id='project01-run')['verified'])
         self.assertEqual(self.process.call_count,4)
 
+    def project_fixture(self, desktop):
+        import io
+        self.prepare_workspace(program=True)
+        text = self.cfg.read_text(encoding='utf8').replace('["workspace_push"', '["tools_inventory","workspace_push"')
+        self.cfg.write_text(text, encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        self.engine.backend.status.return_value = dict(power='running',host_available_mib=4500)
+        root = Path(__file__).resolve().parents[1]/'operator'
+        project = runpy.run_path(str(root/'project.py'))['Project'](self.engine,'test')
+        issue = runpy.run_path(str(root/'issue.py'))['issue']
+        self.enterContext(patch.dict(issue.__globals__, verify_publisher=lambda _: None))
+        def execute(args,**kwargs):
+            ticket = project.cfg.vault/('permit-'+args[-1])
+            ticket.rename(ticket.with_suffix('.spent'))
+            verb = args[1].split(':')[0]
+            if verb=='guest-inventory':
+                self.process.return_value.stdout=io.BytesIO(b'VHI1 2 4096 80 1 0 1 0 1\n' if desktop else b'VHI1 2 4096 80 0 1 1 0 0\n')
+            if verb=='workspace-push':
+                self.archive=kwargs['stdin'].read()
+            if verb in ('workspace-pull','workspace-run'):
+                kwargs['stdout'].write(self.archive if verb=='workspace-pull' else b'published')
+                kwargs['stdout'].flush()
+            self.process.return_value.wait.return_value={'guest-inventory':54,'workspace-push':51,
+                'workspace-pull':52,'workspace-run':55,'workspace-clear':53}[verb]
+            return self.process.return_value
+        self.process.side_effect=execute
+        return project,issue
+
+    def test_approved_project_runs_once(self):
+        project,issue=self.project_fixture(True)
+        self.assertFalse(project.preview()['dispatched'])
+        with self.assertRaisesRegex(Denied,'approval_mismatch'):
+            project.run('0'*64,issue)
+        self.process.assert_not_called()
+        result=project.run(project.cfg.workspace_hash,issue)
+        self.assertEqual(result['audit']['verified'],5)
+        self.assertEqual(result['report']['report_bytes'],9)
+        with self.assertRaisesRegex(Denied,'project_already_reserved'):
+            project.run(project.cfg.workspace_hash,issue)
+        self.assertEqual(self.process.call_count,5)
+
+    def test_login_screen_stops_before_upload(self):
+        project,issue=self.project_fixture(False)
+        with self.assertRaisesRegex(Denied,'interactive_session_not_observed'):
+            project.run(project.cfg.workspace_hash,issue)
+        self.process.assert_called_once()
+        self.assertFalse((self.engine.policy.state/'test.project01-push.jsonl').exists())
+
     def test_corrupted_pull_blocks_deletion(self):
         self.prepare_workspace()
         self.assertTrue(self.workspace_action('push')['ok'])
@@ -257,8 +305,10 @@ baseline = 2
     def test_private_form_rejects_generic_trial_success(self):
         cfg = self.text.replace('tools_trial', 'tools_form')
         self.cfg.write_text(cfg+'ticket=true\n', encoding='utf8')
-        with self.assertRaisesRegex(Denied, 'form_requires_confirmation'):
-            load(self.cfg)
+        ticketed = Engine(load(self.cfg), self.engine.backend)
+        self.assertEqual(ticketed.guide('test','tools_form')['prerequisite'], 'interactive_desktop_and_operator_ticket')
+        issue = runpy.run_path(str(Path(__file__).resolve().parents[1]/'operator/issue.py'))['issue']
+        self.assertEqual(issue.__globals__['VERBS']['tools_form'], 'guest-form')
         self.cfg.write_text(cfg, encoding='utf8')
         self.engine.policy = self.engine.backend.policy = load(self.cfg)
         self.assertEqual(self.engine.plan('test','tools_form')['expect'], 'private_form_verified')

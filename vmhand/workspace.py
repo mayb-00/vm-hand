@@ -152,6 +152,13 @@ def report(policy, vm, key, *, create=False):
     return dict(**summary, report_bytes=len(data), exit_code=0), result_hash
 
 
+def check_entry(original):
+    with ZipFile(original) as z:
+        names = z.namelist()
+        require('Experiment.exe' in names and 'report.bin' not in [s.lower() for s in names]
+                and all(all(name_ok(p) for p in s.split('/')) for s in names), 'invalid_program_package')
+
+
 def prepare(engine, vm, action, token=None):
     cfg = vm.broker
     require(cfg and cfg.ticket and cfg.workspace and action in vm.actions, 'workspace_not_allowed')
@@ -173,10 +180,7 @@ def prepare(engine, vm, action, token=None):
     if action == 'workspace_run':
         cleared, _ = engine.paths(vm.name, request(key, 'workspace_clear'))
         require(not any(os.path.lexists(p) for p in (cleared, result, stamp)), 'workspace_conflict')
-        with ZipFile(original) as z:
-            names = z.namelist()
-            require('Experiment.exe' in names and 'report.bin' not in [s.lower() for s in names]
-                    and all(all(name_ok(p) for p in s.split('/')) for s in names), 'invalid_program_package')
+        check_entry(original)
         output = result
     if action == 'workspace_clear':
         run_id = request(key, 'workspace_run')

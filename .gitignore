@@ -17,6 +17,7 @@
 !/operator/restore.py
 !/operator/bundle.py
 !/operator/cycle.py
+!/operator/project.py
 !/tests/
 !/tests/*.py
 !/docs/

@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0.dev9 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0.dev10 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 从源码构建 Windows 操作包
 
@@ -36,7 +36,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 `tools_inventory` 通过独立单次凭单查询来宾的配置资源和进程计数。凭据不离开宿主工具。`receipt` 可以在关机后复查当时的结构化观测。
 
-要在多次调用间保留真实项目文件，可使用[项目工作包](docs/jobs.md#项目工作包)。通过独立的 `workspace_push`、`workspace_pull`、`workspace_clear` 传入、回收和清理归档；文件操作无需登录交互桌面。另行授权的 `workspace_run` 可在已登录的普通交互环境中执行经审核归档内的 `Experiment.exe`，取回报告并独立校验。执行不是文件传输的一部分。
+要在多次调用间保留真实项目文件，可使用[项目工作包](docs/jobs.md#项目工作包)。通过独立的 `workspace_push`、`workspace_pull`、`workspace_clear` 传入、回收和清理归档；文件操作无需登录交互桌面。另行授权的 `workspace_run` 可在已登录的普通交互环境中执行经审核归档内的 `Experiment.exe`，取回报告并独立校验。执行不是文件传输的一部分。需要一次完成桌面线索检查、部署、回收、运行、报告验证和清理时，可用 `operator/project.py`，默认仅预检。
 
 ## 接入模型
 
@@ -79,7 +79,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `guest_ping` | `vm, transport_only?` | 无需密码。默认检查已开启的 R/C/J 会话，`transport_only=true` 仅连接并核验宿主串口端点，不发送数据。不要在 U 登记或其他作业期间占用管道 |
 | `guest_panel` | `vm` | 可选的来宾内 Sysprep 窗口核验，不截屏，不回传窗口文字 |
 
-配置了[受限本机代理](docs/credentials.md)的操作者可以单独允许 `tools_transfer`：无需交互登录，在 VMware Tools 账户会话验证 4096 字节合成文件往返、完整性和清理。另一个独立动作是 `tools_trial`。它需要本机逐次确认或受托操作者预先签发的单次凭单、已登录的来宾交互环境和当前基线，只能运行内置的 4096 字节文件测试。不是任意程序接口，也不能解锁 Windows。`tools_form` 单独授权并逐次本地确认，在来宾私有桌面非视觉操作自建测试窗（选择回读、执行、核验结果）。只验证固定流程，不控制其他窗口。另行允许的 `tools_window` 将固定任务与串口 900 秒双端观察关联，不继承短作业权限。
+配置了[受限本机代理](docs/credentials.md)的操作者可以单独允许 `tools_transfer`：无需交互登录，在 VMware Tools 账户会话验证 4096 字节合成文件往返、完整性和清理。另一个独立动作是 `tools_trial`。它需要本机逐次确认或受托操作者预先签发的单次凭单、已登录的来宾交互环境和当前基线，只能运行内置的 4096 字节文件测试。不是任意程序接口，也不能解锁 Windows。`tools_form` 单独授权并逐次本地确认或使用专用凭单，在来宾私有桌面非视觉操作自建测试窗（选择回读、执行、核验结果）。只验证固定流程，不控制其他窗口。另行允许的 `tools_window` 将固定任务与串口 900 秒双端观察关联，不继承短作业权限。
 
 `probe.network` 仅报告 VMX 中显式配置的网卡槽位、模式和开机连接设置；不读取来宾网络、不连接外网，不返回 MAC、IP 或网络名。`configuration_only` 不是实时在线状态，`unspecified` 不是断网。即使所有网卡都是 NAT，也不能据此证明与宿主或局域网隔离。配置缺损或读取时发生变化时返回 `unverified`。
 

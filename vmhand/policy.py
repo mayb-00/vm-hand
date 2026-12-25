@@ -134,7 +134,6 @@ def load(path):
             require(set(b) - {'ticket'} == required)
             require(type(b.get('ticket', False)) is bool)
             require('tools_inventory' not in acts or b.get('ticket') is True, 'inventory_requires_ticket')
-            require('tools_form' not in acts or not b.get('ticket'), 'form_requires_confirmation')
             helper = checked_path(b['helper'])
             vault = checked_path(b['vault'], True)
             require(helper.name == 'VMHand.Local.exe' and type(b['baseline']) is int and b['baseline'] > 0)

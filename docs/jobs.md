@@ -36,6 +36,12 @@ J 会话最多 15 分钟、800 个请求、262144 字节输入。单帧最多 64
 - 宿主经两次独立回传比对报告，写入账本的 `.report` 和 `.report-proof`。`job_result lab project01-run` 只返回长度和完成状态，不返回内容。后续 `workspace_clear` 同时要求匹配本地与来宾报告才会删除来宾副本。超时不杀进程、不自动派发或清理；程序和临时目录可能还在，保留现场并核对原回执。
 - Windows 独立进程夹具已覆盖真实解包、启动、输入和报告；这不代替交互式虚拟机整链验收。
 
+### 一次提交完整项目
+
+在已正常登录、可独占的实验机上准备一份临时策略，只保留一个别名和 `tools_inventory`、`workspace_push`、`workspace_pull`、`workspace_run`、`workspace_clear` 五项。使用上面的工作包和专用凭单配置。执行 `python -I operator/project.py --config <绝对路径> lab` 预览。独立审查归档内容，确认后使用同一命令追加 `--run-reviewed-sha256 <审查过的完整小写摘要>` 一次。不要仅根据工具提供的摘要决定信任。
+
+控制器在独立 `.project` 记录中先预留意图。首步 `project01-session` 检查进程计数，未见 Explorer 或观察到 LogonUI 时停止；这只是保守前置条件，不表示已解锁。之后每一步分别签发凭单、执行及查回执。`project01-run` 的 `job_result` 通过后才进入清理，完成时复核五份回执和报告。停止标记为账本内的 `lab.project01.stop`，不强制中断已派发的命令。失败后按原编号查询、保护现场，不重启整个流程。控制器不自动关机，也不修改 Windows 登录策略。
+
 ## 传入已登记样本
 
 `file_sample` 复用 J 会话和固定文件工作程序，另行授权。输入只允许操作者选定的非敏感二进制样本（1～65536 字节）；不接收模型指定的路径或内容。使用完全独立的本地目录，把文件命名为 `VMHAND-SAMPLE.bin`。先核验内容并用 `Get-FileHash` 取得 SHA-256，转为小写。在已有的 `[vm.lab]` 内授予 `actions = ["file_sample"]`，另加：
