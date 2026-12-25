@@ -6,6 +6,19 @@ from vmhand.policy import Denied
 
 
 class LinkTests(TestCase):
+    def test_directional_guide_does_not_open_menus(self):
+        from vmhand.guide import suggest
+        engine = Mock()
+        engine.policy.target.return_value.actions = ('link_down',)
+        engine.inspect.return_value = dict(power='running', held=False)
+        plan = suggest(engine, 'lab', 'link_down')
+        self.assertFalse(plan['reverse_allowed'])
+        self.assertEqual(plan['next_call'], dict(tool='plan', arguments=dict(vm='lab', action='link_down')))
+        self.assertEqual(suggest(engine, 'lab', 'link_up')['reason'], 'not_allowed')
+        engine.inspect.return_value['power'] = 'off'
+        self.assertEqual(suggest(engine, 'lab', 'link_down')['reason'], 'running_guest_required')
+        engine.backend.desktop_link.assert_not_called()
+
     def test_exclusive_nat_only(self):
         valid = {'slot':0, 'mode':'nat', 'start_connected':'unspecified'}
         with patch('vmhand.network.inspect') as read:

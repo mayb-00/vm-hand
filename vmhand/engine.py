@@ -4,7 +4,7 @@ import json
 import os
 import time
 
-from . import catalog, history, recovery, saved
+from . import catalog, history, recovery, saved, vitals
 from .policy import ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
@@ -67,6 +67,11 @@ def unique_fields(pairs):
 def binding(target, request_id, action):
     data = '\0'.join(('VH2', target.name, str(target.vmx), request_id, action))
     return hashlib.sha256(data.encode()).hexdigest()
+
+
+def window_digest(scope, report):
+    summary = json.dumps(vitals.verified_window(report), sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256((scope + '\0' + summary).encode('ascii')).hexdigest()
 
 
 def append(stream, row):
@@ -288,6 +293,17 @@ class Engine:
                     first['stage'] == 'reserved', 'invalid_receipt')
             return dict(vm=vm, request_id=request_id, action='cold_restore', stage=records[-1]['stage'],
                         held=hold.exists(), scope='bound', guest='not_tested')
+        summary = {}
+        if records[0].get('action') == 'tools_window' and records[0].get('format') == 'window1':
+            records[0].pop('format')
+            require(records[0].get('binding') == binding(self.policy.target(vm), request_id, 'tools_window:1'),
+                    'receipt_mismatch')
+            if records[-1].get('stage') == 'verified':
+                report = records[-1].pop('window', None)
+                require(records[-1].pop('checksum', None) == window_digest(records[0]['binding'], report),
+                        'receipt_mismatch')
+                summary['window'] = report
+            records[0]['binding'] = binding(self.policy.target(vm), request_id, 'tools_window')
         scoped = 'binding' in records[0]
         first = {'action', 'stage', 'binding'} if scoped else {'action', 'stage'}
         require(set(records[0]) == first and all(set(r) == {'stage'} for r in records[1:]), 'invalid_receipt')
@@ -300,7 +316,7 @@ class Engine:
                 ['reserved', 'dispatched', 'verified'], ['reserved', 'blocked'],
                 ['reserved', 'dispatched', 'unconfirmed']), 'invalid_receipt')
         return dict(vm=vm, request_id=request_id, action=action, stage=stages[-1], held=hold.exists(),
-                    scope='bound' if scoped else 'legacy')
+                    scope='bound' if scoped else 'legacy', **summary)
 
     def apply(self, vm, action, request_id):
         journal, hold = self.paths(vm, request_id)
@@ -322,7 +338,12 @@ class Engine:
         verified = False
         try:
             with journal.open('x', encoding='ascii') as out:
-                append(out, dict(stage='reserved', action=action, binding=binding(target, request_id, action)))
+                window = action == 'tools_window'
+                scope = binding(target, request_id, 'tools_window:1' if window else action)
+                reservation = dict(stage='reserved', action=action, binding=scope)
+                if window:
+                    reservation['format'] = 'window1'
+                append(out, reservation)
                 try:
                     if action in BOOT:
                         if action == 'resume':
@@ -357,7 +378,10 @@ class Engine:
                         require(sorted(after) == sorted([*before, name]), 'snapshot_not_verified')
                         saved.require_cold(target.vmx)
                         recovery.evidence(self.policy, target, request_id, after, create=True)
-                    append(out, dict(stage='verified'))
+                    terminal = dict(stage='verified')
+                    if window:
+                        terminal.update(window=report, checksum=window_digest(scope, report))
+                    append(out, terminal)
                     verified = True
                 except Exception:
                     append(out, dict(stage='unconfirmed' if dispatched else 'blocked'))
@@ -365,7 +389,4 @@ class Engine:
         finally:
             if verified or not dispatched:
                 hold.unlink()
-        receipt = self.receipt(vm, request_id)
-        if action == 'tools_window':
-            receipt['window'] = report
-        return receipt
+        return self.receipt(vm, request_id)

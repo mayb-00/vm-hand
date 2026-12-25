@@ -7,7 +7,7 @@ from mcp.types import ToolAnnotations
 
 Action = Literal['start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'tools_trial', 'tools_window', 'tools_transfer', 'link_up', 'link_down']
 Goal = Literal['running', 'off', 'suspended']
-Intent = Literal['running', 'off', 'suspended', 'panel', 'file_trial', 'tools_trial', 'tools_window', 'tools_transfer', 'checkpoint', 'recover']
+Intent = Literal['running', 'off', 'suspended', 'panel', 'file_trial', 'tools_trial', 'tools_window', 'tools_transfer', 'link_up', 'link_down', 'checkpoint', 'recover']
 
 
 def server(engine):
@@ -44,7 +44,7 @@ def server(engine):
 
     @app.tool(annotations=read)
     async def plan(vm: str, action: Action) -> dict[str, Any]:
-        """Preflight an allowed action. This is neither a reservation nor new permission."""
+        """Preflight an allowed action. Link plans briefly open native menus, never toggle. No reservation or grant."""
         return await to_thread(engine.call, 'plan', vm=vm, action=action)
 
     @app.tool(annotations=read)

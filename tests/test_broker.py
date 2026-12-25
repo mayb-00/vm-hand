@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import runpy
 import subprocess
@@ -89,13 +90,30 @@ baseline = 2
         self.engine.policy = self.engine.backend.policy = load(self.cfg)
         self.assertEqual(self.call()['reason'], 'not_allowed')
         self.process.return_value.wait.return_value = 117
+        summary = dict(status='window_covered', polls=870, host_min_mib=4111, host_max_gap_ms=1300,
+                       host_span_ms=900500, guest_span_ms=900510, changes=[],
+                       last=dict(session_ms=905000, samples=1700, max_gap_ms=701,
+                                 network_available='yes', console_default_input='yes', internet='not_tested'))
         with patch.object(self.engine.backend, 'guest_transport'), \
                 patch.object(self.engine.backend, 'status', return_value={'power':'running', 'host_available_mib':4096}), \
-                patch('vmhand.broker.observe_window', return_value={'status':'window_covered'}) as observe:
+                patch('vmhand.broker.observe_window', return_value=summary) as observe:
             result = self.engine.call('apply', vm='test', action='tools_window', request_id='windowabc')
             self.assertEqual(result['stage'], 'verified')
             self.assertEqual(result['window']['status'], 'window_covered')
             self.assertEqual(self.process.call_args.args[0][1], 'guest-window')
+            reader = Engine(load(self.cfg))
+            self.assertEqual(reader.receipt('test','windowabc')['window'], summary)
+            self.assertEqual(reader.apply('test','tools_window','windowabc')['window'], summary)
+            self.process.assert_called_once()
+            file, _ = reader.paths('test','windowabc')
+            rows = file.read_bytes().splitlines(keepends=True)
+            terminal = json.loads(rows[-1])
+            for damaged in (dict(stage='verified'), dict(terminal, window=dict(summary, host_min_mib=4100)),
+                            dict(terminal, window=dict(summary, secret='never-return'))):
+                file.write_bytes(b''.join(rows[:2]) + json.dumps(damaged).encode() + b'\n')
+                check = reader.call('receipt',vm='test',request_id='windowabc')
+                self.assertFalse(check['ok'])
+                self.assertNotIn('never-return', str(check))
             observe.return_value = None
             denied = self.engine.call('apply', vm='test', action='tools_window', request_id='windowxyz')
             self.assertEqual(denied['reason'], 'window_not_verified')

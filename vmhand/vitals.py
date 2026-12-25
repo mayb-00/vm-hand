@@ -9,6 +9,30 @@ from .policy import require
 FLAGS = {b'Y': 'yes', b'N': 'no', b'U': 'unknown'}
 
 
+def verified_window(report):
+    """Closed, non-identifying receipt schema; never echo arbitrary helper output."""
+    error = 'invalid_window_summary'
+    flags = ('console_default_input', 'network_available')
+    ranges = {'polls': (226, 912), 'host_min_mib': (3072, 2**31),
+              'host_max_gap_ms': (1, 4000), 'host_span_ms': (900000, 914000),
+              'guest_span_ms': (900000, 920000)}
+    require(isinstance(report, dict) and set(report) == {*ranges, 'status', 'last', 'changes'}
+            and report['status'] == 'window_covered', error)
+    last = report['last']
+    require(isinstance(last, dict) and set(last) == {*flags, 'session_ms', 'samples', 'max_gap_ms', 'internet'}
+            and last['internet'] == 'not_tested' and all(last[k] in FLAGS.values() for k in flags), error)
+    changes = report['changes']
+    require(isinstance(changes, list) and changes == [key for key in flags if key in changes], error)
+    for key, (low, high) in ranges.items():
+        require(type(report[key]) is int and low <= report[key] <= high, error)
+    require(all(type(last[k]) is int for k in ('session_ms', 'samples', 'max_gap_ms')), error)
+    require(report['guest_span_ms'] <= last['session_ms'] <= 1200000 and
+            500 <= last['max_gap_ms'] < 4000 and 1 <= last['samples'] <= last['session_ms']//500+1 and
+            last['session_ms'] <= last['samples'] * last['max_gap_ms'] and
+            -2000 <= report['guest_span_ms'] - report['host_span_ms'] <= 6001, error)
+    return report
+
+
 def sample(link):
     prefix = b'VS1 ' + secrets.token_hex(16).encode('ascii')
     raw = link(prefix + b'\n')

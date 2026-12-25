@@ -1,7 +1,7 @@
 """Goal-level navigation. Never creates grants, dispatches actions or invents new IDs."""
 from .policy import Denied, require
 
-GOALS = ('running', 'off', 'suspended', 'panel', 'file_trial', 'tools_trial', 'tools_window', 'tools_transfer', 'checkpoint', 'recover')
+GOALS = ('running', 'off', 'suspended', 'panel', 'file_trial', 'tools_trial', 'tools_window', 'tools_transfer', 'link_up', 'link_down', 'checkpoint', 'recover')
 
 
 def suggest(engine, vm, goal, request_id=None):
@@ -71,7 +71,10 @@ def suggest(engine, vm, goal, request_id=None):
     if action == 'tools_transfer':
         result['prerequisite'] = ('tools_and_operator_ticket' if target.broker and target.broker.ticket
                                   else 'tools_and_local_confirmation')
-    if action in ('file_trial', 'tools_trial', 'tools_window', 'tools_transfer') and power != 'running':
+    if action in ('link_up', 'link_down'):
+        result['prerequisite'] = 'exclusive_desktop_and_single_nat'
+        result['reverse_allowed'] = ('link_up' if action == 'link_down' else 'link_down') in target.actions
+    if action in ('file_trial', 'tools_trial', 'tools_window', 'tools_transfer', 'link_up', 'link_down') and power != 'running':
         return step('blocked', 'running_guest_required')
     if action in ('shutdown', 'desktop_shutdown', 'suspend'):
         result['prerequisite'] = 'idle_and_results_collected'
