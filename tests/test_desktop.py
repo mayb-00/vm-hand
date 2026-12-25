@@ -100,6 +100,25 @@ class DesktopTests(unittest.TestCase):
                     Desktop.start(d)
                 d.move.assert_not_called()
 
+    def test_resume_requires_exact_saved_menu_and_stable_selection(self):
+        for bad in ('cold', 'power_off', 'firmware', 'none'):
+            d = Mock()
+            d.open_power.return_value = 7, 8, {7:9, 8:10}
+            d.menus.return_value = {7:9, 8:10}
+            d.selected.side_effect = [[0], [0], [0], [6 if bad=='power_off' else 0]]
+            d.label.side_effect = lambda m, i: 'Power' if m==7 else {
+                0:'Start Up Guest' if bad=='cold' else 'Resume Guest', 1:'Shut Down Guest',
+                5:'Resume', 6:'Power Off', 10:'Power On to Firmware'}[i]
+            d.u.GetMenuItemID.side_effect = lambda m, i: {0:10420, 1:10421, 5:10424, 6:10425, 10:10428}[i]
+            d.u.GetMenuState.side_effect = lambda m, i, mode: int(i==1 or (i==10 and bad!='firmware'))
+            if bad=='none':
+                Desktop.start(d, resume=True)
+                d.move.assert_called_once_with(10,13,0x1c0001)
+            else:
+                with self.assertRaises(Denied):
+                    Desktop.start(d, resume=True)
+                d.move.assert_not_called()
+
     def test_only_one_confirmation(self):
         d = Mock()
         d.prepare.return_value = Mock(), 8

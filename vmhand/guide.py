@@ -47,6 +47,8 @@ def suggest(engine, vm, goal, request_id=None):
         return step('check', 'requires_active_session', 'guest_panel')
     if goal == 'running':
         action = 'resume' if power == 'suspended' else 'start'
+        if power == 'suspended' and 'resume' not in target.actions and 'desktop_resume' in target.actions:
+            action = 'desktop_resume'
         if power == 'off' and 'start' not in target.actions and 'desktop_start' in target.actions:
             action = 'desktop_start'
     elif goal == 'off':
@@ -63,7 +65,7 @@ def suggest(engine, vm, goal, request_id=None):
         action = goal
     if action not in target.actions:
         return step('blocked', 'not_allowed')
-    if action in ('start', 'desktop_start', 'resume') and state['host_available_mib'] < target.min_free_mib:
+    if action in ('start', 'desktop_start', 'resume', 'desktop_resume') and state['host_available_mib'] < target.min_free_mib:
         return step('blocked', 'low_memory')
     if action == 'checkpoint' and power != 'off':
         return step('blocked', 'cold_off_required')
@@ -89,6 +91,6 @@ def suggest(engine, vm, goal, request_id=None):
         return step('blocked', 'running_guest_required')
     if action in ('shutdown', 'desktop_shutdown', 'suspend'):
         result['prerequisite'] = 'idle_and_results_collected'
-    if action in ('resume', 'start', 'desktop_start'):
+    if action in ('resume', 'desktop_resume', 'start', 'desktop_start'):
         result['prerequisite'] = 'exclusive_session_and_shutdown_path'
     return step('check', 'plan_required', 'plan', action=action)

@@ -17,9 +17,10 @@ GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verifie
          'workspace_push': 'archive_published', 'workspace_pull': 'archive_collected',
          'workspace_clear': 'collected_archive_removed',
          'link_up': 'adapter_connected', 'link_down': 'adapter_disconnected'}
-BOOT = ('start', 'desktop_start', 'resume')
-PRE = {'start': 'off', 'desktop_start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
-POST = {'start': 'running', 'desktop_start': 'running', 'resume': 'running', 'shutdown': 'off', 'desktop_shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+RESUME = ('resume', 'desktop_resume')
+BOOT = ('start', 'desktop_start', *RESUME)
+PRE = {'start': 'off', 'desktop_start': 'off', 'desktop_resume': 'suspended', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+POST = {'start': 'running', 'desktop_start': 'running', 'desktop_resume': 'running', 'resume': 'running', 'shutdown': 'off', 'desktop_shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
 
 
 def readiness(action, status, target):
@@ -29,7 +30,7 @@ def readiness(action, status, target):
         return 'operator_review_required'
     if status['power'] != PRE[action]:
         return 'wrong_power_state'
-    if action in ('desktop_shutdown', 'desktop_start', 'link_up', 'link_down'):
+    if action in ('desktop_shutdown', 'desktop_start', 'desktop_resume', 'link_up', 'link_down'):
         return 'check_interactive_desktop'
     if action in BROKER_ACTIONS:
         return 'operator_ticket_required' if target.broker and target.broker.ticket else 'local_confirmation_required'
@@ -149,7 +150,7 @@ class Engine:
             status['catalog'] = {'status': 'inconsistent'}
         status['actions'] = {action: readiness(action, status, target) for action in ACTIONS
                              if (action in target.actions if action in BROKER_ACTIONS else
-                                 (action not in GUEST and action not in ('desktop_shutdown', 'desktop_start')) or target.pipe)}
+                                 (action not in GUEST and action not in ('desktop_shutdown', 'desktop_start', 'desktop_resume')) or target.pipe)}
         return status
 
     def guest_status(self, vm, *, window=False):
@@ -227,7 +228,7 @@ class Engine:
         require(status['power'] == PRE[action], 'wrong_power_state')
         if action in BOOT:
             require(status['host_available_mib'] >= target.min_free_mib, 'low_memory')
-            if action == 'resume':
+            if action in RESUME:
                 saved.freeze(target.vmx)
             else:
                 saved.require_cold(target.vmx)
@@ -238,9 +239,9 @@ class Engine:
         if action == 'cancel_sysprep':
             observed = self.guest_panel(vm)
             require(observed['window'] == 'cancel-available' and observed['guest_permits_cancel'], 'guest_consent_required')
-        if action == 'desktop_start':
+        if action in ('desktop_start', 'desktop_resume'):
             require(target.min_free_mib >= 8192, 'boot_guard_required')
-            self.backend.desktop_start(target, execute=False)
+            self.backend.desktop_start(target, execute=False, resume=action == 'desktop_resume')
         if action == 'desktop_shutdown':
             self.backend.desktop_shutdown(target, execute=False)
         if action in ('file_trial', 'file_sample'):
@@ -372,7 +373,7 @@ class Engine:
                 append(out, reservation)
                 try:
                     if action in BOOT:
-                        if action == 'resume':
+                        if action in RESUME:
                             snapshot = saved.freeze(target.vmx)
                         headroom(target.min_free_mib)
                     if action == 'checkpoint':
@@ -384,7 +385,7 @@ class Engine:
                     require(live['power'] == PRE[action], 'state_changed')
                     if action in BOOT:
                         require(live['host_available_mib'] >= target.min_free_mib, 'low_memory')
-                        if action == 'resume':
+                        if action in RESUME:
                             require(saved.freeze(target.vmx) == snapshot, 'saved_state_changed')
                         else:
                             saved.require_cold(target.vmx)

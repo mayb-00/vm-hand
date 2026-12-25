@@ -188,7 +188,7 @@ class Workstation:
         with panel.connect(self.policy, vm) as link:
             return record.recover(link)
 
-    def desktop_start(self, vm, *, execute):
+    def desktop_start(self, vm, *, execute, resume=False):
         from . import saved
         from .desktop import Desktop
         require(os.name == 'nt' and vm.pipe is not None, 'desktop_unavailable')
@@ -196,11 +196,15 @@ class Workstation:
         def guard():
             self.policy.current()
             panel.verify_config(vm)
-            saved.require_cold(vm.vmx)
+            if resume:
+                require(saved.freeze(vm.vmx) == proof, 'saved_state_changed')
+            else:
+                saved.require_cold(vm.vmx)
             require(self.vmrun('list').strip() == b'Total running VMs: 0' and
-                    self.status(vm)['power'] == 'off', 'cold_required')
+                    self.status(vm)['power'] == ('suspended' if resume else 'off'), 'boot_state_changed')
             require(available_mib() >= max(8192, vm.min_free_mib), 'low_memory')
 
+        proof = saved.freeze(vm.vmx) if resume else None
         guard()
         # Keep per-monitor coordinates through PostMessage too. Restoring the
         # caller context before dispatch can rescale the packed client point.
@@ -210,7 +214,9 @@ class Workstation:
         try:
             desktop = Desktop(self.policy.binary('vmware'), vm.vmx.stem, guard)
             try:
-                if execute:
+                if execute and resume:
+                    desktop.start(resume=True)
+                elif execute:
                     desktop.start()
                 else:
                     desktop.entry()
@@ -281,8 +287,8 @@ class Workstation:
             return self.vmrun('stop' if action == 'shutdown' else 'suspend', path, 'soft', timeout=50)
         if action in ('link_up', 'link_down'):
             return self.desktop_link(vm, action, execute=True)
-        if action == 'desktop_start':
-            return self.desktop_start(vm, execute=True)
+        if action in ('desktop_start', 'desktop_resume'):
+            return self.desktop_start(vm, execute=True, resume=action == 'desktop_resume')
         if action == 'desktop_shutdown':
             return self.desktop_shutdown(vm, execute=True)
         if action == 'checkpoint':

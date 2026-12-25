@@ -113,6 +113,19 @@ class Operations(TestCase):
         self.assertTrue(self.apply('resume')['prior'])
         self.assertEqual(self.fake.calls, ['resume'])
 
+    def test_desktop_resume_rejects_changed_saved_state(self):
+        from dataclasses import replace
+        vmx = self.saved_fixture()
+        target = replace(self.policy.target('lab'), actions=('desktop_resume',), pipe='a'*32)
+        self.engine = Engine(replace(self.policy, targets={'lab': target}), self.fake)
+        with patch.object(self.fake, 'desktop_start', create=True) as gui:
+            self.assertEqual(self.engine.guide('lab', 'running')['next_call']['arguments']['action'], 'desktop_resume')
+            with patch('vmhand.engine.headroom', side_effect=lambda _: (vmx.parent/'saved.vmss').write_bytes(b'changed')):
+                response = self.apply('desktop_resume')
+            self.assertEqual(response['reason'], 'saved_state_changed')
+            gui.assert_called_with(target, execute=False, resume=True)
+            self.assertFalse(self.fake.calls)
+
     def test_resume_changed_during_gate(self):
         vmx = self.saved_fixture()
         with patch('vmhand.engine.headroom', side_effect=lambda _: (vmx.parent/'saved.vmem').write_bytes(b'changed')):

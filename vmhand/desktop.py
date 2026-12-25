@@ -176,16 +176,17 @@ class Desktop:
         require(items.get(m) == top and sub in items and self.selected(sub) == [0], 'submenu_changed')
         return m, sub, items
 
-    def start(self):
+    def start(self, *, resume=False):
         m, sub, items = self.open_power()
 
         def review():
             require(self.menus(2) == items and self.selected(m) == [0] and self.selected(sub) == [0] and
                     self.label(m, 0) == 'Power', 'power_menu_changed')
-            for index, name, ident, enabled in ((0, 'Start Up Guest', 10420, True),
+            for index, name, ident, enabled in ((0, 'Resume Guest' if resume else 'Start Up Guest', 10420, True),
                                                 (1, 'Shut Down Guest', 10421, False),
-                                                (5, 'Power On', 10424, True), (6, 'Power Off', 10425, False),
-                                                (10, 'Power On to Firmware', 10428, True)):
+                                                (5, 'Resume' if resume else 'Power On', 10424, True),
+                                                (6, 'Power Off', 10425, resume),
+                                                (10, 'Power On to Firmware', 10428, not resume)):
                 require(self.label(sub, index) == name and self.u.GetMenuItemID(sub, index) == ident and
                         bool(self.u.GetMenuState(sub, index, 1024) & 3) != enabled, 'cold_menu_unverified')
         review()
