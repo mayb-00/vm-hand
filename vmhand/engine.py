@@ -77,7 +77,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'job_result', 'restore_review'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -198,6 +198,11 @@ class Engine:
             self.backend.file_trial(target, execute=False)
         expected = GUEST.get(action, POST[action])
         return dict(vm=vm, action=action, expect=expected, start_window_seconds=120 if action in BOOT else 0)
+
+    def baseline_check(self, vm, node):
+        from .baseline import review
+        self.policy.current()
+        return review(self.policy, self.policy.target(vm), node)
 
     def restore_review(self, vm, anchor, safety):
         return recovery.review(self, vm, anchor, safety)

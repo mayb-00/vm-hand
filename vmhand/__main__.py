@@ -23,6 +23,10 @@ def main():
             cmd.add_argument('--request-id')
         if name == 'wait':
             cmd.add_argument('--seconds', type=int, default=20)
+    for cmd_name in ('baseline-record', 'baseline_check'):
+        snapshot = commands.add_parser(cmd_name)
+        snapshot.add_argument('vm')
+        snapshot.add_argument('node', type=int)
     commands.add_parser('provider-check', help='Check only local VIX host connectivity; no VM or guest access')
     init = commands.add_parser('init', help='Create a new read-only local policy for a signed installation')
     init.add_argument('--workstation', type=Path, required=True)
@@ -55,7 +59,17 @@ def main():
         from .server import server
         server(engine).run(transport='stdio')
         return 0
-    result = engine.call(tool, **args)
+    if tool == 'baseline-record':
+        from .baseline import record
+        from .policy import Denied
+        try:
+            result = dict(ok=True, **record(engine, args['vm'], args['node']))
+        except Denied as error:
+            result = dict(ok=False, reason=str(error))
+        except Exception:
+            result = dict(ok=False, reason='baseline_unavailable')
+    else:
+        result = engine.call(tool, **args)
     print(json.dumps(result, separators=(',', ':')))
     return 0 if result['ok'] else 1
 

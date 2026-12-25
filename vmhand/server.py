@@ -53,6 +53,11 @@ def server(engine):
         return engine.call('receipt', vm=vm, request_id=request_id)
 
     @app.tool(annotations=read)
+    async def baseline_check(vm: str, node: int) -> dict[str, Any]:
+        """Compare an operator-recorded snapshot lineage. Never registers, creates, or reverts a snapshot."""
+        return await to_thread(engine.call, 'baseline_check', vm=vm, node=node)
+
+    @app.tool(annotations=read)
     async def restore_review(vm: str, anchor: str, safety: str) -> dict[str, Any]:
         """Compare two verified offline checkpoint request IDs. Never authorizes or performs a restore."""
         return await to_thread(engine.call, 'restore_review', vm=vm, anchor=anchor, safety=safety)

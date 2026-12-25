@@ -147,6 +147,38 @@ class Operations(TestCase):
         for token in ('anchor001', 'safety001'):
             self.assertEqual(self.apply(token=token)['stage'], 'verified')
 
+    def test_operator_baseline_has_no_restore_authority(self):
+        from vmhand.baseline import record
+        self.anchors()
+        self.assertEqual(self.engine.call('baseline-record', vm='lab', node=3)['reason'], 'unknown_tool')
+        self.assertEqual(self.engine.call('baseline_check', vm='lab', node=3)['reason'], 'baseline_missing')
+        with self.assertRaisesRegex(Denied, 'baseline_not_current'):
+            record(self.engine, 'lab', 2)
+        self.fake.power = 'suspended'
+        with self.assertRaisesRegex(Denied, 'idle_required'):
+            record(self.engine, 'lab', 3)
+        self.fake.power = 'off'
+        self.assertFalse(record(self.engine, 'lab', 3)['restore_authorized'])
+        with self.assertRaisesRegex(Denied, 'baseline_exists'):
+            record(self.engine, 'lab', 3)
+        self.assertEqual(self.apply(token='another01')['stage'], 'verified')
+        result = self.engine.baseline_check('lab', 3)
+        self.assertFalse(result['current'])
+        self.assertEqual(result['parent'], 2)
+        self.assertNotIn('private', json.dumps(result))
+        self.policy.target('lab').vmx.with_name('node0.vmsn').write_bytes(b'changed-ancestor')
+        self.assertEqual(self.engine.call('baseline_check', vm='lab', node=3)['reason'], 'baseline_changed')
+
+    def test_baseline_rejects_label_drift_and_invalid_id(self):
+        from vmhand.baseline import record
+        self.anchors()
+        record(self.engine, 'lab', 3)
+        meta = self.policy.target('lab').vmx.with_suffix('.vmsd')
+        meta.write_bytes(meta.read_bytes().replace(b'private-name', b'renamed'))
+        self.assertEqual(self.engine.call('baseline_check', vm='lab', node=3)['reason'], 'baseline_changed')
+        for node in (True, 0, -1, 2**32, '3'):
+            self.assertEqual(self.engine.call('baseline_check', vm='lab', node=node)['reason'], 'invalid_baseline_id')
+
     def test_review_requires_two_verified_checkpoints_and_never_grants_restore(self):
         self.assertEqual(self.review()['reason'], 'no_receipt')
         self.anchors()
@@ -446,7 +478,7 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','restore_review'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','restore_review','baseline_check'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)
