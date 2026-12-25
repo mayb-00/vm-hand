@@ -28,6 +28,9 @@ def main():
             cmd.add_argument('--request-id')
         if name == 'wait':
             cmd.add_argument('--seconds', type=int, default=20)
+    reconcile = commands.add_parser('reconcile', allow_abbrev=False)
+    reconcile.add_argument('vm')
+    reconcile.add_argument('request_ids', nargs='+')
     for cmd_name in ('baseline-record', 'baseline_check'):
         snapshot = commands.add_parser(cmd_name)
         snapshot.add_argument('vm')

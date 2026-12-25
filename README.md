@@ -4,7 +4,13 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0rc3 候选版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0rc4 候选版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+
+## 从源码构建 Windows 操作包
+
+在受信任的干净仓库中，用普通用户执行 `python -I operator/bundle.py D:\Output\vm-hand.zip`，输出目录须已存在，文件须不存在。构建会运行本仓库的 PowerShell 构建脚本及本地合成测试，并可能通过 pip 下载构建依赖。不启动虚拟机。请独立保留输出的 SHA-256，使用同版本源码执行 `python -I operator/bundle.py D:\Output\vm-hand.zip --verify <摘要>` 后再解压。完整性检查不是发行者签名。
+
+包内有 Python wheel、可选的本机助手和来宾光盘、操作者脚本及文档。不含 Python 解释器、第三方依赖、VMware、真实配置、账本或凭据。使用包时把下文的 `pip install .` 换成 `pip install <wheel的绝对路径>`。助手与光盘需按相应文档单独部署，不自动替换已授权工具。
 
 ## 一次配置
 
@@ -43,7 +49,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 可以先对模型说：**“检查 lab 是否正在运行，说明哪些操作受限，不要启动它。”**
 
-`guide(vm="lab", goal="running")` 区分已运行、冷启动、恢复挂起和权限不足。`next_call` 至多包含一个只读工具及参数，不会建议直接写入。目标可选 `running`、`off`、`suspended`、`panel`、`file_trial`、`tools_trial`、`tools_window`、`tools_transfer`、`tools_form`、`link_up`、`link_down` 或 `checkpoint`。网卡目标还会说明反向操作是否获准（`reverse_allowed`），并不自动执行。断线时指定 `goal="recover"` 和原 `request_id`，不换号。`status=observed` 只描述电源，不代表工作环境就绪。
+`guide(vm="lab", goal="running")` 区分已运行、冷启动、恢复挂起和权限不足。`next_call` 至多包含一个只读工具及参数，不会建议直接写入。目标可选 `running`、`off`、`suspended`、`panel`、`file_trial`、`tools_trial`、`tools_window`、`tools_transfer`、`tools_form`、`link_up`、`link_down` 或 `checkpoint`。网卡目标还会说明反向操作是否获准（`reverse_allowed`），并不自动执行。多项操作后可用 `reconcile(vm="lab", request_ids=["example01", "example02"])` 一次核查原始回执，不接触来宾。断线时指定 `goal="recover"` 和原 `request_id`，不换号。`status=observed` 只描述电源，不代表工作环境就绪。
 
 ```powershell
 & $hand --config $cfg guide lab running

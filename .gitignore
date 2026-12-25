@@ -15,6 +15,7 @@
 !/operator/issue.py
 !/operator/cold.py
 !/operator/restore.py
+!/operator/bundle.py
 !/tests/
 !/tests/*.py
 !/docs/

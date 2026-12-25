@@ -250,6 +250,33 @@ class Operations(TestCase):
         self.assertEqual(advice['reason'], 'do_not_repeat')
         self.assertEqual(advice['receipt']['stage'], 'unconfirmed')
 
+    def test_reconcile_is_local_and_never_dispatches(self):
+        self.assertTrue(self.apply()['ok'])
+        keys = ['testcase01']
+        def review():
+            return self.engine.call('reconcile',vm='lab',request_ids=keys)
+        with patch.object(self.fake,'status',side_effect=AssertionError):
+            self.assertEqual(review()['status'],'receipts_verified')
+            self.assertEqual(review()['counts'],{'checkpoint':1})
+            journal, hold = self.engine.paths('lab', keys[0])
+            hold.touch()
+            self.assertEqual(review()['status'],'review')
+            hold.unlink()
+            keys.append('missing01')
+            self.assertEqual(review()['verified'],1)
+            self.assertEqual(review()['status'],'review')
+            journal.write_bytes(b'not-a-complete-record')
+            self.assertEqual(review()['results'][0]['reason'],'incomplete_receipt')
+            self.assertEqual(self.fake.calls,['checkpoint'])
+
+    def test_reconcile_refuses_changing_rows_and_invalid_sets(self):
+        for ids in ([], None, 'testcase01', ['testcase01']*2, [None], ['../private'],
+                    ['validid%02d'%i for i in range(65)]):
+            self.assertEqual(self.engine.call('reconcile',vm='lab',request_ids=ids)['reason'],'invalid_request_set')
+        with patch.object(self.engine,'receipt',side_effect=[dict(stage='reserved'),dict(stage='dispatched')]):
+            result = self.engine.call('reconcile',vm='lab',request_ids=['testcase01'])
+            self.assertEqual(result['reason'],'ledger_changed')
+
     def test_journal_cannot_be_renamed_to_verify_another_id(self):
         self.assertEqual(self.apply()['scope'], 'bound')
         old, _ = self.engine.paths('lab', 'testcase01')
@@ -478,7 +505,7 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','restore_review','baseline_check'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','restore_review','baseline_check'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)
@@ -487,6 +514,9 @@ class Transport(TestCase):
                 guide = await session.call_tool('guide', {'vm':'lab', 'goal':'recover', 'request_id':'unknown01'})
                 self.assertEqual(guide.structuredContent['status'], 'review')
                 self.assertIsNone(guide.structuredContent['next_call'])
+                audit = await session.call_tool('reconcile', {'vm':'lab', 'request_ids':['unknown01']})
+                self.assertEqual(audit.structuredContent['status'], 'review')
+                self.assertEqual(audit.structuredContent['results'][0]['reason'], 'no_receipt')
                 answer = await session.call_tool('inspect', {'vm': 'missing'})
                 self.assertEqual(answer.structuredContent['reason'], 'unknown_vm')
 

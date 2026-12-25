@@ -53,6 +53,11 @@ def server(engine):
         return engine.call('receipt', vm=vm, request_id=request_id)
 
     @app.tool(annotations=read)
+    async def reconcile(vm: str, request_ids: list[str]) -> dict[str, Any]:
+        """Read 1–64 distinct original IDs without VM access. Check status, not just ok. Never resubmit missing IDs."""
+        return await to_thread(engine.call, 'reconcile', vm=vm, request_ids=request_ids)
+
+    @app.tool(annotations=read)
     async def baseline_check(vm: str, node: int) -> dict[str, Any]:
         """Compare an operator-recorded snapshot lineage. Never registers, creates, or reverts a snapshot."""
         return await to_thread(engine.call, 'baseline_check', vm=vm, node=node)

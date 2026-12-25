@@ -87,7 +87,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -257,6 +257,10 @@ class Engine:
         require(isinstance(request_id, str) and TOKEN.fullmatch(request_id), 'invalid_request_id')
         state = checked_path(str(self.policy.state), True)
         return state / (vm + '.' + request_id + '.jsonl'), state / (vm + '.hold')
+
+    def reconcile(self, vm, request_ids):
+        from .reconcile import reconcile
+        return reconcile(self, vm, request_ids)
 
     def receipt(self, vm, request_id):
         journal, hold = self.paths(vm, request_id)
