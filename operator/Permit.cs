@@ -8,7 +8,7 @@ namespace VmHand.Operator {
     // Operator-provisioned in the existing current-user-only directory. No creation API here.
     internal static class Permit {
         internal static void Consume(string root,string vmx,string verb,string request,string helper,string library) {
-            bool cold=Regex.IsMatch(verb,@"\Acold-(list|create):[a-f0-9]{64}\z");
+            bool cold=Regex.IsMatch(verb,@"\Acold-(list|create|start):[a-f0-9]{64}\z");
             bool power=verb=="tools-ready" || verb=="soft-shutdown";
             LocalStore.Check(Regex.IsMatch(request,@"\A[a-z][a-z0-9_-]{7,47}\z") &&
                 (cold || power || verb=="guest-window" || verb=="guest-trial" || verb=="guest-transfer"));

@@ -88,12 +88,14 @@ class Cold(Workstation):
         return result
 
     def invoke(self, vm, verb, request, manifest):
-        codes = {'cold-list': 41, 'cold-create': 42, 'tools-ready': 43, 'soft-shutdown': 44}
+        codes = {'cold-list': 41, 'cold-create': 42, 'tools-ready': 43, 'soft-shutdown': 44, 'cold-start': 45}
         require(verb in codes and TOKEN.fullmatch(request), 'invalid_operation')
         running = verb in ('tools-ready', 'soft-shutdown')
         scope = verb if running else verb + ':' + manifest
         target_hash = digest(vm.vmx)
         require(self.guard(vm, running)[0] == manifest and digest(vm.vmx) == target_hash, 'catalog_changed')
+        if verb == 'cold-start':
+            require(self.status(vm)['host_available_mib'] >= max(8192, vm.min_free_mib), 'low_memory')
         ticket = self.vault/('permit-'+request)
         spent = self.vault/(ticket.name+'.spent')
         require(not os.path.lexists(spent), 'ticket_consumed')
@@ -128,6 +130,14 @@ class Cold(Workstation):
         return before[1]
 
     def dispatch(self, vm, action, token):
+        if action == 'start':
+            require(action in vm.actions and vm.gui_start and vm.min_free_mib >= 8192, 'boot_guard_required')
+            proof = self.guard(vm)[0]
+            require(self.vmrun('list').strip() == b'Total running VMs: 0', 'dedicated_guest_required')
+            self.invoke(vm, 'cold-start', token, proof)
+            self.wait(vm, 'running', 45)
+            require(self.guard(vm, True)[0] == proof, 'catalog_changed')
+            return
         if action == 'shutdown':
             require(action in vm.actions, 'not_allowed')
             proof = self.guard(vm, True)[0]
@@ -155,6 +165,7 @@ def main():
     commands.add_parser('list')
     commands.add_parser('tools')
     commands.add_parser('shutdown').add_argument('request_id')
+    commands.add_parser('start').add_argument('request_id')
     commands.add_parser('checkpoint').add_argument('request_id')
     review = commands.add_parser('review')
     review.add_argument('anchor')
@@ -163,7 +174,7 @@ def main():
     try:
         policy = load(args.config)
         engine = Engine(policy, Cold(policy, args.vm, args.profile))
-        if args.command in ('checkpoint', 'shutdown'):
+        if args.command in ('checkpoint', 'shutdown', 'start'):
             result = engine.call('apply', vm=args.vm, action=args.command, request_id=args.request_id)
         elif args.command == 'tools':
             require(not engine.inspect(args.vm)['held'], 'operator_review_required')

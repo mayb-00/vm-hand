@@ -52,6 +52,21 @@ class ColdTests(TestCase):
                     Cold.dispatch(cold,vm,'checkpoint','newtrial')
             cold.invoke.assert_called_once_with(vm,'cold-create','newtrial','original')
 
+    def test_cold_start_requires_exclusive_gui_and_resource_policy(self):
+        cold = Mock()
+        cold.guard.return_value = ('same',)
+        cold.vmrun.return_value = b'Total running VMs: 0\n'
+        vm = Mock(actions=('start',), gui_start=True, min_free_mib=8192)
+        Cold.dispatch(cold, vm, 'start', 'newstart')
+        cold.invoke.assert_called_once_with(vm, 'cold-start', 'newstart', 'same')
+        cold.wait.assert_called_once_with(vm, 'running', 45)
+        for enabled, minimum, count in [(False,8192,0), (True,8191,0), (True,8192,1)]:
+            vm.gui_start, vm.min_free_mib = enabled, minimum
+            cold.vmrun.return_value = f'Total running VMs: {count}\n'.encode()
+            with self.assertRaises(Denied):
+                Cold.dispatch(cold, vm, 'start', 'badstart')
+        cold.invoke.assert_called_once()
+
     def test_soft_only_and_readback(self):
         cold = Mock()
         cold.guard.return_value = ('same',)

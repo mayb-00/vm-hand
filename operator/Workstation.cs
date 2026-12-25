@@ -147,7 +147,7 @@ namespace VmHand.Operator {
                 return result;
             } finally { pin.Free(); Array.Clear(user,0,user.Length); }
         }
-        internal int Query(byte[] secret,bool facts,Action<int> check=null,bool cold=false) {
+        internal int Query(byte[] secret,bool facts,Action<int> check=null,bool cold=false,bool boot=false) {
             int props=0,vm=0;
             var pin=GCHandle.Alloc(secret,GCHandleType.Pinned);
             try {
@@ -158,7 +158,8 @@ namespace VmHand.Operator {
                 if (check!=null) {
                     LocalStore.Check(cold ? power==2 : (power & 8)!=0);
                     check(vm);
-                    if (cold) LocalStore.Check(Vix_GetProperties(vm,129,out power,0)==0 && power==2);
+                    if (cold) LocalStore.Check(Vix_GetProperties(vm,129,out power,0)==0 &&
+                        (boot ? (power & 8)!=0 && (power & 0xbb7)==0 : power==2));
                 }
                 if (!facts) return power;
                 int tools,after;

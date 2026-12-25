@@ -75,7 +75,7 @@ namespace VmHand.Operator {
                         try { api.Cold(key,fields[0],args[5],fields[1]); }
                         finally { Array.Clear(key,0,key.Length); }
                     }
-                    return fields[0]=="cold-create" ? 42 : 41;
+                    return fields[0]=="cold-start" ? 45 : fields[0]=="cold-create" ? 42 : 41;
                 }
                 if (verb=="guest-enroll") return GuestEntry.Show(path,root,args[3],args[4]);
                 if (verb=="forget" || verb=="guest-forget") {

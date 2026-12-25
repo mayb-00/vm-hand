@@ -8,6 +8,7 @@ namespace VmHand.Operator {
     internal sealed partial class Workstation {
         [DllImport(Lib,EntryPoint="Vix_GetProperties")] static extern ulong GetLabel(int snapshot,int property,out IntPtr text,int end);
         [DllImport(Lib)] static extern void Vix_FreeBuffer(IntPtr text);
+        [DllImport(Lib)] static extern int VixVM_PowerOn(int vm,int options,int properties,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern int VixVM_CreateSnapshot(int vm,byte[] name,IntPtr description,int flags,int props,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern ulong VixVM_GetCurrentSnapshot(int vm,out int current);
 
@@ -57,7 +58,10 @@ namespace VmHand.Operator {
             Query(secret,false,delegate(int vm) {
                 string before=Manifest(vm);
                 LocalStore.Check(before==expected);
-                if (verb=="cold-create") {
+                if (verb=="cold-start") {
+                    const int LaunchGui=0x0200;
+                    Finish(VixVM_PowerOn(vm,LaunchGui,0,IntPtr.Zero,IntPtr.Zero),0,90000);
+                } else if (verb=="cold-create") {
                     string name="vmhand-"+request;
                     int result=Finish(VixVM_CreateSnapshot(vm,Encoding.ASCII.GetBytes(name+"\0"),IntPtr.Zero,0,0,
                         IntPtr.Zero,IntPtr.Zero),7,90000);
@@ -66,7 +70,7 @@ namespace VmHand.Operator {
                         LocalStore.Check(LabelHash(result)==label && Current(vm)==label && Manifest(vm)!=before);
                     } finally { Vix_ReleaseHandle(result); }
                 } else LocalStore.Check(verb=="cold-list" && before==Manifest(vm));
-            },true);
+            },true,verb=="cold-start");
         }
     }
 }
