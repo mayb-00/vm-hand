@@ -30,6 +30,12 @@ internal static class SurfaceCheck {
                     Reject(delegate { window.Invoke(107,"Convert"); });
                     Reject(delegate { window.Invoke(103,"Other"); });
                     Reject(delegate { window.Invoke(102,"Uppercase"); });
+                    if (window.ControlIds("ComboBox").Length!=1) return 5;
+                    Reject(delegate { window.Choose(109,0,"Other"); });
+                    Reject(delegate { window.Choose(109,0,"Missing"); });
+                    Reject(delegate { window.Choose(109,0,"Plain"); });
+                    window.Choose(109,1,"Plain");
+                    Reject(delegate { window.Choose(109,1,"Plain"); });
                     window.FillEmpty(101,"Orchid 42");
                     Reject(delegate { window.FillEmpty(101,"Replace"); });
                     window.Select(102,"Uppercase");

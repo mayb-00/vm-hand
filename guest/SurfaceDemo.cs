@@ -23,10 +23,16 @@ internal static class SurfaceDemo {
     [DllImport("user32.dll")] static extern bool TranslateMessage(IntPtr data);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int mode);
     static readonly Callback callback=Proc;
-    static IntPtr root,entry,run,status;
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,string text);
+    static IntPtr root,entry,run,status,mode;
+    static bool chosen;
     static bool timedOut;
     static IntPtr Proc(IntPtr h,uint msg,IntPtr w,IntPtr l) {
-        if (msg==0x111 && h==root && w==(IntPtr)103 && l==run) {
+        if (msg==0x111 && h==root && w==(IntPtr)(0x10000|109) && l==mode) {
+            chosen=SendMessage(mode,0x147,IntPtr.Zero,null)==(IntPtr)1;
+            return IntPtr.Zero;
+        }
+        if (msg==0x111 && h==root && w==(IntPtr)103 && l==run && chosen) {
             var text=new StringBuilder(256);GetWindowText(entry,text,256);
             if (IsDlgButtonChecked(root,102)==1) SetWindowText(status,text.ToString().ToUpperInvariant());
             return IntPtr.Zero;
@@ -48,6 +54,9 @@ internal static class SurfaceDemo {
         run=Add("Button","Convert",0,103,76);status=Add("Static","Ready",0,104,108);
         Add("Edit","",32,105,140);Add("Button","Convert",0,106,172);Add("Button","Convert",0,106,204);
         Add("Button","Convert",0x08000000,107,236);Add("Button","Convert",0x1000000,108,268);
+        mode=Add("ComboBox","",3,109,299);
+        foreach (string option in new string[]{"Other","Plain","Other"})
+            if (SendMessage(mode,0x143,IntPtr.Zero,option).ToInt64()<0) return 5;
         if (SetTimer(root,(UIntPtr)1,15000,IntPtr.Zero)==UIntPtr.Zero) return 4;
         ShowWindow(root,4);
         IntPtr data=Marshal.AllocHGlobal(64);

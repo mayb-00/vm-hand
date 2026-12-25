@@ -19,6 +19,7 @@
 !/operator/cycle.py
 !/operator/project.py
 !/operator/finish.py
+!/operator/launch.py
 !/tests/
 !/tests/*.py
 !/docs/

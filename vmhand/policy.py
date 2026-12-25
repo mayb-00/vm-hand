@@ -94,6 +94,10 @@ def load(path):
     identity = digest(path)
     raw = tomllib.loads(path.read_text(encoding='utf-8-sig'))
     require(identity == digest(path), 'policy_changed')
+    return _validated(path, identity, raw)
+
+
+def _validated(path, identity, raw):
     require(set(raw) == {'workstation', 'hashes', 'state', 'vm'})
     root = checked_path(raw['workstation'], True)
     state = checked_path(raw['state'], True)

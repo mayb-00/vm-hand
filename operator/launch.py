@@ -1,0 +1,90 @@
+"""Run an approved invitation without ever writing a dispatch-capable policy to disk."""
+import argparse
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import tomllib
+
+from vmhand import environment, workspace
+from vmhand.engine import Engine
+from vmhand.experiment import STEPS
+from vmhand.policy import Policy, Denied, _validated, checked_path, load, digest, require
+
+
+@dataclass(frozen=True)
+class Scoped(Policy):
+    profile: Path
+    profile_hash: str
+
+    def current(self):
+        super().current()
+        require(digest(checked_path(str(self.profile))) == self.profile_hash, 'profile_changed')
+
+
+def scoped(config, profile, vm, key, approved):
+    public = load(config)
+    target = public.target(vm)
+    require(len(public.targets)==1 and not target.actions and target.experiment == key and
+            target.pipe and target.min_free_mib >= 8192, 'invitation_scope')
+    require(isinstance(approved,str) and re.fullmatch('[a-f0-9]{64}',approved), 'explicit_approval_required')
+    profile = checked_path(str(profile))
+    require(profile.stat().st_size <= 4096 and profile != public.source, 'invalid_profile')
+    fingerprint = digest(profile)
+    params = tomllib.loads(profile.read_text(encoding='utf-8-sig'))
+    require(set(params)=={'vm','helper','helper_hash','vault','baseline','vix_hash'} and params.pop('vm')==vm,
+            'invalid_profile')
+    # Build the private target only from the already parsed public target. No second TOML
+    # read and no copying of grants or unrelated targets. Reuse all normal policy validation.
+    actions = list(dict.fromkeys(action for action, _ in STEPS))
+    spec = dict(vmx=str(target.vmx), min_free_mib=target.min_free_mib, gui_start=target.gui_start,
+                pipe=target.pipe, actions=actions, broker=dict(params, ticket=True, workspace=key,
+                                                             workspace_hash=approved))
+    raw = dict(workstation=str(public.root), hashes=public.hashes, state=str(public.state), vm={vm:spec})
+    private = _validated(public.source, public.fingerprint, raw)
+    policy = Scoped(**vars(private), profile=profile, profile_hash=fingerprint)
+    policy.current()
+    original = workspace.verify(policy,policy.target(vm),key)[1]
+    require(original == approved, 'approval_mismatch')
+    return policy
+
+
+def main():
+    cli = argparse.ArgumentParser(allow_abbrev=False)
+    cli.add_argument('--config', required=True, type=Path)
+    cli.add_argument('--profile', required=True, type=Path)
+    cli.add_argument('--reviewed-sha256', required=True)
+    cli.add_argument('--offer-once', action='store_true')
+    output = cli.add_mutually_exclusive_group(required=True)
+    output.add_argument('--windows-environment', action='store_true')
+    output.add_argument('--expected-report-sha256')
+    cli.add_argument('vm')
+    cli.add_argument('experiment_id')
+    args = cli.parse_args()
+    try:
+        require(os.name == 'nt', 'windows_required')
+        expected = args.expected_report_sha256
+        if args.windows_environment:
+            expected = environment.CONTRACT
+        else:
+            require(re.fullmatch('[a-f0-9]{64}',expected), 'invalid_report_digest')
+        engine = Engine(scoped(args.config,args.profile,args.vm,args.experiment_id,args.reviewed_sha256))
+        here = Path(__file__).resolve().parent
+        cycle = runpy.run_path(str(here/'cycle.py'))['Cycle'](engine,args.vm,args.experiment_id,
+                                                              experiment=True,expected=expected)
+        if args.offer_once:
+            issue = runpy.run_path(str(here/'issue.py'))['issue']
+            result = cycle.offer(issue, args.reviewed_sha256)
+        else:
+            result = cycle.preview()
+        print(json.dumps(result,separators=(',',':')))
+    except Denied as exc:
+        cli.exit(1, f'{exc}: check original receipts; do not repeat.\n')
+    except Exception:
+        cli.exit(1, 'Not confirmed. Check original receipts; do not repeat.\n')
+
+
+if __name__ == '__main__':
+    main()

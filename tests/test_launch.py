@@ -1,0 +1,51 @@
+import runpy
+from pathlib import Path
+from unittest import TestCase
+
+from test_vmhand import fixture
+from vmhand import workspace
+from vmhand.engine import Engine
+from vmhand.policy import Denied, load
+
+scoped = runpy.run_path(str(Path(__file__).resolve().parents[1]/'operator/launch.py'))['scoped']
+
+
+class LaunchTests(TestCase):
+    def setUp(self):
+        config = self.config = self.enterContext(fixture(False))
+        root = config.parent
+        config.write_text(config.read_text(encoding='utf8').replace('[hashes]', '[hashes]\nvmx="'+'a'*64+'"')+
+                          'pipe="'+'a'*32+'"\nexperiment="project01"\n', encoding='utf8')
+        for name in ('helper','vault','input'):
+            (root/name).mkdir()
+        (root/'helper/VMHand.Local.exe').touch()
+        (root/'input/Experiment.exe').write_bytes(b'fixture')
+        self.approved = workspace.stage(Engine(load(config)), 'lab', 'project01', root/'input')['sha256']
+        self.profile = root/'profile.toml'
+        self.profile.write_text(f'''vm="lab"
+baseline=3
+helper="{root.as_posix()}/helper/VMHand.Local.exe"
+vault="{root.as_posix()}/vault"
+helper_hash="{'a'*64}"
+vix_hash="{'b'*64}"
+''', encoding='utf8')
+
+    def test_two_roles_share_one_file_without_persisting_actions(self):
+        before = {p:p.read_bytes() for p in self.config.parent.rglob('*') if p.is_file()}
+        policy = scoped(self.config,self.profile,'lab','project01',self.approved)
+        self.assertIsNone(policy.target('lab').experiment)
+        self.assertTrue(policy.target('lab').broker.ticket)
+        self.assertEqual(len(policy.target('lab').actions),8)
+        self.assertFalse(load(self.config).target('lab').actions)
+        self.assertEqual(before,{p:p.read_bytes() for p in self.config.parent.rglob('*') if p.is_file()})
+        self.profile.write_bytes(self.profile.read_bytes()+b'\n')
+        with self.assertRaisesRegex(Denied,'profile_changed'):
+            policy.current()
+
+    def test_wrong_archive_id_or_additional_grants_denied(self):
+        for key, digest in [('project02',self.approved), ('project01','a'*64)]:
+            with self.assertRaises(Denied):
+                scoped(self.config,self.profile,'lab',key,digest)
+        self.profile.write_bytes(self.profile.read_bytes()+b'actions=["start"]\n')
+        with self.assertRaisesRegex(Denied,'invalid_profile'):
+            scoped(self.config,self.profile,'lab','project01',self.approved)

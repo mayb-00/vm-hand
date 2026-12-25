@@ -128,7 +128,7 @@ namespace VmHand.Sdk {
         }
         // No labels, values or window titles are returned by discovery.
         public int[] ControlIds(string cls) {
-            Check(cls=="Static" || cls=="Button" || cls=="Edit");Guard();var ids=new List<int>();
+            Check(cls=="Static" || cls=="Button" || cls=="Edit" || cls=="ComboBox");Guard();var ids=new List<int>();
             foreach (var h in Windows(root)) if (Class(h)==cls && IsWindowEnabled(h) &&
                 !(cls=="Edit" && (GetWindowLong(h,-16)&32)!=0)) ids.Add(GetDlgCtrlID(h));
             Guard();return ids.ToArray();
@@ -138,6 +138,28 @@ namespace VmHand.Sdk {
             foreach (var h in Windows(root)) if (GetDlgCtrlID(h)==id) { Check(match==Zero);match=h; }
             Check(match!=Zero && Owned(match) && Class(match)==cls && GetParent(match)==root && IsWindowEnabled(match));
             return match;
+        }
+        int Option(int id,IntPtr h,string label) {
+            Check(Find(id,"ComboBox")==h && (GetWindowLong(h,-16)&0x33)==3 && Send(h,0x157,0,Zero)==Zero);
+            int count=(int)Send(h,0x146,0,Zero), found;
+            Check(count>0 && count<=64);
+            // Standard case-insensitive full-string search wraps. A second match is ambiguous.
+            // Never copy an item using CB_GETLBTEXT (unbounded destination).
+            IntPtr data=Marshal.StringToHGlobalUni(label);
+            try {
+                found=(int)Send(h,0x158,-1,data);
+                Check(found>=0 && found<count && (int)Send(h,0x158,found,data)==found);
+            } finally { Marshal.FreeHGlobal(data); }
+            Check(found>=0 && Find(id,"ComboBox")==h && (int)Send(h,0x146,0,Zero)==count);
+            return found;
+        }
+        public void Choose(int id,int expectedIndex,string label) {
+            Check(!String.IsNullOrEmpty(label) && label.Length<=256 && !Regex.IsMatch(label,@"[\x00-\x1f\x7f]"));
+            IntPtr h=Find(id,"ComboBox");int index=Option(id,h,label);
+            Check(index==expectedIndex && (int)Send(h,0x147,0,Zero)!=index && Option(id,h,label)==index);
+            Check((int)Send(h,0x14e,index,Zero)==index && Option(id,h,label)==index && (int)Send(h,0x147,0,Zero)==index);
+            Send(root,0x111,0x10000|id,h);
+            Check(Option(id,h,label)==index && (int)Send(h,0x147,0,Zero)==index);
         }
         public string ReadLabel(int id) {
             IntPtr h=Find(id,"Static");Check((GetWindowLong(h,-16)&31)<=2);

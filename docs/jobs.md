@@ -61,6 +61,16 @@ python -I operator/cycle.py --config <策略绝对路径> lab project01 --experi
 
 第一行只预检。第二行仅一次：启动并等待当轮 Tools，查看控制台状态与进程计数，传入、回收比对、运行、校验报告，再查控制台、清理、正常关机并核对九份回执。仅当两次检查均未见控制台用户且报告摘要匹配时才继续清理和关机。校验不符时停止并保留现场；不要重新运行同一实验。`job_result` 返回获准项目的报告摘要、长度、退出状态，不返回内容。报告不可包含凭据。`.cycle` 记录用于本地审查；`.stop` 与普通冷启动验收相同。不会自动恢复快照。
 
+### 只保留一份无派发权限的模型策略
+
+在专机上，本机操作者可使用 `operator/launch.py`。先对只读策略使用 `workspace-stage` 登记已审核包；同一单目标策略中的 `actions=[]`、`experiment="project01"` 和专用管道必须匹配。另备仅本机可读的[操作员 profile](recovery.md)，其中 `baseline` 是**本次实验的当前锚点**，不是后续冷恢复时的保护祖先。两份文件都不能在运行中修改。模型只连接使用无派发动作策略的 MCP，不取得 profile、凭据库、签发程序或本机 Shell。
+
+```text
+python -I operator/launch.py --config <模型策略> --profile <本机配置> lab project01 --reviewed-sha256 <工作包摘要> --expected-report-sha256 <独立预期摘要>
+```
+
+默认只预检，追加 `--offer-once` 才发出一次 120 秒的邀请。操作者进程在内存中生成并验证最小权限策略，复用九步实验，退出后不留下可 `apply` 的策略。不是长期授权服务，不自动开机；只有邀约期间匹配的 `run_experiment` 才能开始。此入口也接受下文的独立 Windows 测量合同。
+
 ### 让模型用一个编号请求已审核的实验
 
 `guide lab experiment` 自动选取策略中的邀请；撤权后可用 `guide lab experiment --request-id project01` 复查原实验。`guide` 从不提交请求。对于使用一次性邀请的实验，可在 Windows 调用 `wait_experiment lab project01 --seconds 30`（MCP 同名，1–120 秒）。它使用账本目录事件，等待操作者结束、停止标记或超时，不轮询虚拟机。`operator_retired` 是观察到结束标记，不代表成功；以 `status=verified` 和实际结果为准。超时只读取已有进度，不能重派；若停止标记已出现，正在执行的动作仍可稍后完成。未使用邀请的独立实验直接用 `experiment_status`。
@@ -72,7 +82,7 @@ python -I operator/cycle.py --config <策略绝对路径> lab project01 --experi
 
 ### 非视觉操作单独的 Win32 应用
 
-`guest/NativeSurface.cs` 是供已审查项目编译使用的来宾端 C# 接口。它只启动同一受审查目录中的单个指定 EXE，固定其 SHA-256 和进程句柄，要求同一非交互窗口站和独立桌面，不接管既有窗口。`WaitWindow` 核验唯一顶层窗口类和标题；`ControlIds` 列出指定原生类的直接子控件 ID，不返回窗口标题或字段值。`FillEmpty` 仅支持空的非密码、非只读 Edit；`Select` 要求未选中的自动复选框；`Invoke` 要求精确 ID、按钮样式和文字；`ReadLabel` / `WaitLabel` 只读指定文本型 Static。`CloseAndVerify` 请求正常关闭并核对退出码；`Dispose` 不强杀。重复 ID、窗口替换、模态遮挡、禁用、控件身份或状态不符时拒绝。只用于操作者已审核的无破坏性语义；不要把许可、删除、密码、安全提示或未保存内容的处理交给此接口。它不是通用 UIA 浏览器。
+`guest/NativeSurface.cs` 是供已审查项目编译使用的来宾端 C# 接口。它只启动同一受审查目录中的单个指定 EXE，固定其 SHA-256 和进程句柄，要求同一非交互窗口站和独立桌面，不接管既有窗口。`WaitWindow` 核验唯一顶层窗口类和标题；`ControlIds` 列出指定原生类的直接子控件 ID，不返回窗口标题或字段值。`FillEmpty` 仅支持空的非密码、非只读 Edit；`Select` 要求未选中的自动复选框；`Choose(id, expectedIndex, label)` 只处理关闭状态的标准非自绘下拉列表，要求从零开始的索引与 Windows 不区分大小写的完整字符串唯一匹配，重复、已选中或位置变化均拒绝。选择后发送一次选择变化通知并复核；`Invoke` 要求精确 ID、按钮样式和文字；`ReadLabel` / `WaitLabel` 只读指定文本型 Static。`CloseAndVerify` 请求正常关闭并核对退出码；`Dispose` 不强杀。重复 ID、窗口替换、模态遮挡、禁用、控件身份或状态不符时拒绝。只用于操作者已审核的无破坏性语义；不要把许可、删除、密码、安全提示或未保存内容的处理交给此接口。它不是通用 UIA 浏览器。
 
 `powershell -NoProfile -File guest/surface.ps1 -Output <全新目录>` 只编译一个完整示例工作包。审查 `SurfaceDemo.cs` 和 `SurfaceCheck.cs`，使用 `workspace-stage` 打包后走上面的冷启动实验。示例在另一个进程输入 `Orchid 42`，启用大写并执行，回读后正常关闭，报告固定为 ASCII `ORCHID 42` 加一个 LF。`-Fixture` 是独立的非管理员本地自测构建，在临时非输入桌面上测试相同控件及反例，不能作为来宾交付包。
 
