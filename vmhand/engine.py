@@ -108,7 +108,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'experiment_status', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -126,8 +126,27 @@ class Engine:
         except Exception:
             return {'ok': False, 'reason': 'local_error'}
 
+    def experiment_status(self, vm, experiment_id):
+        from . import experiment, queue
+        try:
+            return experiment.inspect(self, vm, experiment_id)
+        except Denied as error:
+            if str(error) != 'no_experiment' or self.policy.target(vm).experiment != experiment_id:
+                raise
+            return queue.state(self, vm, experiment_id)[0]
+
+    def run_experiment(self, vm, experiment_id):
+        from . import queue
+        return queue.signal(self, vm, experiment_id)
+
+    def stop_experiment(self, vm, experiment_id):
+        from . import queue
+        return queue.signal(self, vm, experiment_id, cancel=True)
+
     def inventory(self):
-        return {'targets': [{'vm': t.name, 'allowed': list(t.actions)} for t in self.policy.targets.values()]}
+        return {'targets': [{'vm': t.name, 'allowed': list(t.actions),
+                             **({'experiment_id': t.experiment} if t.experiment else {})}
+                            for t in self.policy.targets.values()]}
 
     def guide(self, vm, goal, request_id=None):
         from .guide import suggest
@@ -410,6 +429,8 @@ class Engine:
                     if action in ('shutdown', 'suspend'):
                         require(self.backend.tools(target) == 'running', 'tools_not_ready')
                     self.policy.current()
+                    if getattr(self, 'dispatch_guard', None) is not None:
+                        self.dispatch_guard()
                     append(out, dict(stage='dispatched'))
                     dispatched = True
                     report = self.backend.dispatch(target, action, request_id)

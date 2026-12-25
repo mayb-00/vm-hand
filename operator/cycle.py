@@ -1,5 +1,8 @@
 """Operator-only cold smoke cycle. No policy edits, fallback, retries or MCP issuer."""
 import argparse
+import ctypes
+from contextlib import contextmanager
+import secrets
 import json
 import os
 from pathlib import Path
@@ -7,7 +10,8 @@ import re
 import runpy
 import time
 
-from vmhand import workspace
+from vmhand import queue, workspace
+from vmhand.experiment import STEPS as EXPERIMENT
 from vmhand.engine import Engine, append
 from vmhand.policy import BROKER_ACTIONS, Denied, TOKEN, checked_path, digest, load, require
 from vmhand.setup import verify_publisher
@@ -16,9 +20,28 @@ from vmhand.workstation import recent_tools
 STEPS = (('desktop_start', '-boot'), ('tools_transfer', '-data'), ('desktop_shutdown', '-off'))
 
 
-EXPERIMENT = (('desktop_start', '-boot'), ('tools_session', '-before'), ('tools_inventory', '-session'),
-              ('workspace_push', '-push'), ('workspace_pull', '-pull'), ('workspace_batch', '-batch'),
-              ('tools_session', '-after'), ('workspace_clear', '-clear'), ('desktop_shutdown', '-off'))
+def wait_for_request(start, stop, deadline):
+    # Subscribe before checking the request so a creation race cannot lose the signal.
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    from vmhand.panel import bind
+    first = bind(kernel, 'FindFirstChangeNotificationW', ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int, ctypes.c_uint)
+    next_event = bind(kernel, 'FindNextChangeNotification', ctypes.c_int, ctypes.c_void_p)
+    wait = bind(kernel, 'WaitForSingleObject', ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint)
+    close = bind(kernel, 'FindCloseChangeNotification', ctypes.c_int, ctypes.c_void_p)
+    handle = first(str(start.parent), False, 1)
+    require(handle and handle != ctypes.c_void_p(-1).value, 'watch_failed')
+    try:
+        while True:
+            require(not os.path.lexists(stop), 'operator_stop')
+            remaining = int((deadline-time.monotonic())*1000)
+            require(remaining > 0, 'offer_expired')
+            if os.path.lexists(start):
+                return
+            code = wait(handle, remaining)
+            require(code != 258, 'offer_expired')
+            require(code == 0 and next_event(handle), 'watch_failed')
+    finally:
+        close(handle)
 
 
 def log_identity(path):
@@ -103,6 +126,43 @@ class Cycle:
                 'unexpected_report')
         return report
 
+    def check_stop(self):
+        require(not os.path.lexists(self.stop), 'operator_stop')
+
+    @contextmanager
+    def dispatch_checks(self):
+        old = getattr(self.engine, 'dispatch_guard', None)
+        def check():
+            if old is not None:
+                old()
+            self.check_stop()
+        self.engine.dispatch_guard = check
+        try:
+            yield
+        finally:
+            self.engine.dispatch_guard = old
+
+    def offer(self, issue, approved):
+        require(self.experiment and isinstance(self.expected, str) and re.fullmatch('[0-9a-f]{64}', self.expected),
+                'explicit_approval_required')
+        plan = self.preview()
+        require(approved == plan['sha256'], 'explicit_approval_required')
+        invitation, start, stop, _, retired, _ = queue.paths(self.engine, self.vm, self.key)
+        require(not any(os.path.lexists(p) for p in (invitation, start, stop, retired)), 'not_fresh')
+        expires = int(time.time()) + 120
+        deadline = time.monotonic() + 120
+        raw = queue.offer(self.target, self.key, secrets.token_hex(16), expires)
+        queue.write(invitation, raw)
+        try:
+            wait_for_request(start, stop, deadline)
+            self.check_stop()
+            require(time.monotonic() < deadline and expires-120 <= time.time() < expires, 'offer_expired')
+            require(queue.read(start) == raw and queue.read(invitation) == raw and not os.path.lexists(retired),
+                    'request_conflict')
+            return self.run(issue, approved=approved)
+        finally:
+            queue.write(retired, raw)
+
     def run(self, issue, *, approved=None):
         plan = self.preview()
         if self.experiment:
@@ -112,7 +172,7 @@ class Cycle:
             require(approved is None and self.expected is None, 'cycle_scope')
         e, vm = self.engine, self.vm
         previous, started = log_identity(self.log), time.time()
-        with self.record.open('x', encoding='ascii') as stream:
+        with self.record.open('x', encoding='ascii') as stream, self.dispatch_checks():
             append(stream, dict(stage='reserved', **plan))
             for index, (action, key) in enumerate(zip(self.actions, self.ids)):
                 self.guard('off' if not index else 'running')
@@ -166,6 +226,7 @@ def main():
     parser.add_argument('cycle_id')
     parser.add_argument('--run-idle-lab', action='store_true')
     parser.add_argument('--experiment', action='store_true')
+    parser.add_argument('--await-request', action='store_true')
     parser.add_argument('--reviewed-sha256')
     parser.add_argument('--expected-report-sha256')
     args = parser.parse_args()
@@ -173,9 +234,13 @@ def main():
         require(os.name == 'nt', 'windows_required')
         cycle = Cycle(Engine(load(args.config)), args.vm, args.cycle_id, experiment=args.experiment,
                       expected=args.expected_report_sha256)
+        require(not args.await_request or (args.run_idle_lab and args.experiment), 'cycle_scope')
         if args.run_idle_lab:
             issuer = runpy.run_path(str(Path(__file__).with_name('issue.py')))['issue']
-            result = cycle.run(issuer, approved=args.reviewed_sha256)
+            if args.await_request:
+                result = cycle.offer(issuer, args.reviewed_sha256)
+            else:
+                result = cycle.run(issuer, approved=args.reviewed_sha256)
         else:
             result = cycle.preview()
         print(json.dumps(result, separators=(',', ':')))

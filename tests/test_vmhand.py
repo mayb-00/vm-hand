@@ -103,6 +103,41 @@ class Operations(TestCase):
             (vmx.parent/name).write_bytes(b'synthetic')
         return vmx
 
+    def test_stop_during_headroom_blocks_dispatch(self):
+        def guard():
+            raise Denied('operator_stop')
+        self.engine.dispatch_guard = guard
+        with patch('vmhand.engine.headroom'):
+            result = self.apply('start')
+        self.assertEqual(result['stage'], 'blocked')
+        self.assertEqual(result['reason'], 'operator_stop')
+        self.assertFalse(self.fake.calls)
+
+    def test_single_offer_no_issuer_or_model_paths(self):
+        import time
+        from vmhand import queue
+        with fixture(False) as config:
+            config.write_text(config.read_text(encoding='utf8')+'experiment = "review01"\n', encoding='utf8')
+            e = Engine(load(config), self.fake)
+            invitation, start, stop, cycle, retired, _ = queue.paths(e, 'lab', 'review01')
+            def act(tool, key='review01'):
+                return e.call(tool, vm='lab', experiment_id=key)
+            self.assertFalse(act('run_experiment')['ok'])
+            data = queue.offer(e.policy.target('lab'), 'review01', 'c'*32, int(time.time())+120)
+            queue.write(invitation, data)
+            self.assertEqual(act('experiment_status')['status'], 'available')
+            self.assertFalse(act('run_experiment','review02')['ok'])
+            self.assertEqual(act('run_experiment')['status'], 'requested')
+            self.assertEqual(start.read_bytes(), data)
+            self.assertEqual(act('run_experiment')['status'], 'requested')
+            self.assertEqual(act('stop_experiment')['status'], 'stop_requested')
+            self.assertFalse(act('run_experiment')['ok'])
+            self.assertTrue(stop.is_file())
+            self.assertFalse(cycle.exists())
+            queue.write(retired, data)
+            self.assertFalse(act('stop_experiment')['ok'])
+            self.assertFalse(self.fake.calls)
+
     def test_resume_not_start(self):
         self.assertEqual(self.apply('resume')['reason'], 'not_allowed')
         self.saved_fixture()
@@ -530,7 +565,7 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)
@@ -539,6 +574,8 @@ class Transport(TestCase):
                 guide = await session.call_tool('guide', {'vm':'lab', 'goal':'recover', 'request_id':'unknown01'})
                 self.assertEqual(guide.structuredContent['status'], 'review')
                 self.assertIsNone(guide.structuredContent['next_call'])
+                status = await session.call_tool('experiment_status', {'vm':'lab','experiment_id':'unknown01'})
+                self.assertEqual(status.structuredContent['reason'], 'no_experiment')
                 audit = await session.call_tool('reconcile', {'vm':'lab', 'request_ids':['unknown01']})
                 self.assertEqual(audit.structuredContent['status'], 'review')
                 self.assertEqual(audit.structuredContent['results'][0]['reason'], 'no_receipt')

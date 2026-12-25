@@ -60,6 +60,7 @@ class Target:
     pipe: str | None = None
     broker: Broker | None = None
     sample: tuple[Path, str] | None = None
+    experiment: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,7 +106,7 @@ def load(path):
     for name, spec in raw['vm'].items():
         require(NAME.fullmatch(name) and isinstance(spec, dict))
         require(not re.fullmatch('con|prn|aux|nul|com[0-9]|lpt[0-9]', name))
-        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start', 'pipe', 'broker', 'sample'})
+        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start', 'pipe', 'broker', 'sample', 'experiment'})
         vmx = checked_path(spec['vmx'])
         require(vmx.suffix.lower() == '.vmx' and vmx.parent != state and not state.is_relative_to(vmx.parent))
         require(all(not os.path.samefile(vmx, t.vmx) and vmx.parent != t.vmx.parent for t in targets.values()))
@@ -155,7 +156,11 @@ def load(path):
             source = checked_path(item['path'])
             require(source.name == 'VMHAND-SAMPLE.bin' and source.stat().st_nlink == 1)
             sample = source, item['sha256']
-        targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe, broker, sample)
+        experiment = spec.get('experiment')
+        if experiment is not None:
+            require(not acts and isinstance(experiment, str) and TOKEN.fullmatch(experiment) and len(experiment) <= 40,
+                    'invalid_experiment_policy')
+        targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe, broker, sample, experiment)
     excluded = [root, state, *(target.vmx.parent for target in targets.values())]
     for target in targets.values():
         if target.broker:

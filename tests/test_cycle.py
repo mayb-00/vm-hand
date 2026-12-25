@@ -75,6 +75,44 @@ class CycleTest(TestCase):
         e.job_result.return_value = dict(verified=True, exit_code=0, report_sha256='a'*64)
         return cycle
 
+    def test_windows_event_request_or_stop(self):
+        import os
+        import time
+        import threading
+        from vmhand import queue
+        if os.name != 'nt':
+            self.skipTest('Windows file notification')
+        start = self.cycle.record.with_suffix('.requested')
+        wait = Cycle.offer.__globals__['wait_for_request']
+        signal = threading.Timer(.06, queue.write, args=(start,b'fixture'))
+        signal.start()
+        try:
+            wait(start, self.cycle.stop, time.monotonic()+3)
+        finally:
+            signal.join(3)
+        self.cycle.stop.touch()
+        with self.assertRaisesRegex(Denied, 'operator_stop'):
+            wait(start, self.cycle.stop, time.monotonic()+1)
+
+    def test_authorized_offer_consumes_only_matching_request(self):
+        from vmhand import queue
+        cycle = self.experiment()
+        def signal(start, stop, deadline):
+            self.assertFalse(self.calls)
+            queue.write(start, cycle.record.with_suffix('.offer').read_bytes())
+        with patch.dict(Cycle.offer.__globals__, wait_for_request=signal):
+            self.assertTrue(cycle.offer(self.issue, 'b'*64)['expected_output_matched'])
+        self.assertTrue(cycle.record.with_suffix('.retired').is_file())
+
+    def test_stale_or_forged_request_never_boots(self):
+        from vmhand import queue
+        cycle = self.experiment()
+        with patch.dict(Cycle.offer.__globals__, wait_for_request=lambda start,*_: queue.write(start,b'wrong')):
+            with self.assertRaisesRegex(Denied, 'request_conflict'):
+                cycle.offer(self.issue, 'b'*64)
+        self.assertFalse(self.calls)
+        self.assertTrue(cycle.record.with_suffix('.retired').is_file())
+
     def test_experiment_requires_approval_and_two_session_checks(self):
         cycle = self.experiment()
         self.assertFalse(cycle.preview()['dispatched'])

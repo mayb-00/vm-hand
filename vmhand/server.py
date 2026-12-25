@@ -53,6 +53,11 @@ def server(engine):
         return engine.call('receipt', vm=vm, request_id=request_id)
 
     @app.tool(annotations=read)
+    async def experiment_status(vm: str, experiment_id: str) -> dict[str, Any]:
+        """Review a cold experiment by its original workspace key. Offline, no dispatch. Only status verified means complete."""
+        return await to_thread(engine.call, 'experiment_status', vm=vm, experiment_id=experiment_id)
+
+    @app.tool(annotations=read)
     async def reconcile(vm: str, request_ids: list[str]) -> dict[str, Any]:
         """Read 1–64 distinct original IDs without VM access. Check status, not just ok. Never resubmit missing IDs."""
         return await to_thread(engine.call, 'reconcile', vm=vm, request_ids=request_ids)
@@ -87,6 +92,19 @@ def server(engine):
         async def guest_panel(vm: str) -> dict[str, Any]:
             """Inspect the verified Sysprep dialog via a local guest session. Never returns pixels or text."""
             return await to_thread(engine.call, 'guest_panel', vm=vm)
+
+    if any(t.experiment for t in engine.policy.targets.values()):
+        request = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False)
+
+        @app.tool(annotations=request)
+        def run_experiment(vm: str, experiment_id: str) -> dict[str, Any]:
+            """Signal one pre-approved operator waiting for this exact experiment. Check experiment_status; never resubmit."""
+            return engine.call('run_experiment', vm=vm, experiment_id=experiment_id)
+
+        @app.tool(annotations=request)
+        def stop_experiment(vm: str, experiment_id: str) -> dict[str, Any]:
+            """Request a cooperative stop at the next checkpoint. Does not kill running work or force power off."""
+            return engine.call('stop_experiment', vm=vm, experiment_id=experiment_id)
 
     if any(t.actions for t in engine.policy.targets.values()):
         @app.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,

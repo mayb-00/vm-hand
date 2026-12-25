@@ -1,0 +1,85 @@
+"""Offline, request-bound review of one cold experiment. Never dispatches or signs."""
+import json
+import os
+import re
+
+from . import workspace
+from .policy import TOKEN, Denied, checked_path, require
+
+STEPS = (('desktop_start', '-boot'), ('tools_session', '-before'), ('tools_inventory', '-session'),
+         ('workspace_push', '-push'), ('workspace_pull', '-pull'), ('workspace_batch', '-batch'),
+         ('tools_session', '-after'), ('workspace_clear', '-clear'), ('desktop_shutdown', '-off'))
+
+
+def equal(actual, expected):
+    require(json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True), 'experiment_mismatch')
+
+
+def read(path):
+    with checked_path(str(path)).open('rb') as stream:
+        raw = stream.read(32769)
+    require(0 < len(raw) <= 32768 and raw.endswith(b'\n'), 'incomplete_experiment')
+    return raw
+
+
+def inspect(engine, vm, key):
+    from .engine import unique_fields
+    require(isinstance(key, str) and TOKEN.fullmatch(key) and len(key) <= 40, 'invalid_workspace')
+    target = engine.policy.target(vm)
+    path = engine.paths(vm, key)[0].with_suffix('.cycle')
+    require(os.path.lexists(path), 'no_experiment')
+    raw = read(path)
+    try:
+        rows = [json.loads(line, object_pairs_hook=unique_fields) for line in raw.decode('ascii').splitlines()]
+    except (ValueError, RecursionError):
+        raise Denied('invalid_experiment') from None
+    require(1 <= len(rows) <= 12 and all(isinstance(row, dict) for row in rows), 'invalid_experiment')
+    ids = [key + suffix for _, suffix in STEPS]
+    meta, sha = workspace.verify(engine.policy, target, key)
+    expected = rows[0].get('expected_report')
+    require(isinstance(expected, str) and re.fullmatch('[0-9a-f]{64}', expected), 'invalid_experiment')
+    equal(rows.pop(0), dict(stage='reserved', vm=vm, actions=[a for a, _ in STEPS], request_ids=ids,
+                            dispatched=False, files=meta['files'], archive_bytes=meta['archive_bytes'],
+                            sha256=sha, expected_report=expected))
+    result = dict(vm=vm, experiment_id=key, status='incomplete', verified_steps=0, total_steps=len(ids),
+                  dispatched=False, current_power='not_tested', expected_output_matched=False,
+                  stop_requested=os.path.lexists(path.with_suffix('.stop')))
+    for (action, suffix), request in zip(STEPS, ids):
+        if not rows or rows[0].get('stage') == 'review':
+            if rows:
+                equal(rows, [dict(stage='review', request_id=request)])
+                result['status'] = 'review'
+            result['next_receipt'] = request
+            break
+        original = engine.receipt(vm, request)
+        require(original['action'] == action and original['scope'] == 'bound' and original['stage'] == 'verified',
+                'experiment_not_verified')
+        # held is live, not a historical field; the recorded row must have had no hold.
+        equal(rows.pop(0), dict(original, held=False))
+        result['verified_steps'] += 1
+        if action == 'tools_session':
+            state = original['session']['console']
+            result['console_' + suffix[1:]] = state
+            if state != 'no_user':
+                require(not rows, 'experiment_mismatch')
+                result['status'] = 'review'
+                break
+        elif action == 'tools_inventory':
+            result['inventory'] = original['inventory']
+        elif action == 'workspace_pull':
+            workspace.verify(engine.policy, target, key, returned=True)
+        elif action == 'workspace_batch':
+            if not rows:
+                result['next_receipt'] = request
+                break
+            report = engine.job_result(vm, request)
+            equal(rows.pop(0), dict(stage='output_verified', report=dict(report, held=False)))
+            require(report['report_sha256'] == expected and report['exit_code'] == 0, 'unexpected_report')
+            result.update(expected_output_matched=True, report_sha256=expected, report_bytes=report['report_bytes'])
+    else:
+        if rows:
+            equal(rows, [dict(stage='complete')])
+            result.update(status='verified', recorded_final_power='off')
+    require(read(path) == raw, 'ledger_changed')
+    engine.policy.current()
+    return result
