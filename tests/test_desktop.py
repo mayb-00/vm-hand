@@ -100,6 +100,30 @@ class DesktopTests(unittest.TestCase):
                     Desktop.start(d)
                 d.move.assert_not_called()
 
+    def test_idle_open_never_includes_a_power_flag(self):
+        from vmhand.workstation import Workstation
+        from pathlib import Path
+        backend = Mock()
+        backend.vmrun.return_value = b'Total running VMs: 0'
+        backend.status.return_value = {'power':'off'}
+        vm = Mock(min_free_mib=8192, vmx=Path('demo.vmx'))
+        with patch('vmhand.desktop.Desktop') as gui, patch('vmhand.panel.verify_config'), \
+             patch('vmhand.saved.require_cold'), patch('vmhand.workstation.available_mib',return_value=9200), \
+             patch('vmhand.workstation.run') as launch, patch('vmhand.workstation.os.name','nt'):
+            ui = gui.return_value
+            ui.name = 'demo'
+            ui.verify.return_value = []
+            ui.front.return_value = ui.frame
+            ui.text.return_value = 'demo - VMware Workstation'
+            Workstation.desktop_open(backend,vm,execute=False)
+            launch.assert_not_called()
+            Workstation.desktop_open(backend,vm,execute=True)
+            launch.assert_called_once_with(backend.policy.binary.return_value,['demo.vmx'],5,gui=True)
+            ui.front.return_value = None
+            with self.assertRaisesRegex(Denied, 'foreground_changed'):
+                Workstation.desktop_open(backend,vm,execute=True)
+            ui.start.assert_not_called()
+
     def test_resume_requires_exact_saved_menu_and_stable_selection(self):
         for bad in ('cold', 'power_off', 'firmware', 'none'):
             d = Mock()

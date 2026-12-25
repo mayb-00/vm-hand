@@ -18,9 +18,9 @@ GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verifie
          'workspace_clear': 'collected_archive_removed',
          'link_up': 'adapter_connected', 'link_down': 'adapter_disconnected'}
 RESUME = ('resume', 'desktop_resume')
-BOOT = ('start', 'desktop_start', *RESUME)
-PRE = {'start': 'off', 'desktop_start': 'off', 'desktop_resume': 'suspended', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
-POST = {'start': 'running', 'desktop_start': 'running', 'desktop_resume': 'running', 'resume': 'running', 'shutdown': 'off', 'desktop_shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+BOOT = ('start', 'desktop_open', 'desktop_start', *RESUME)
+PRE = {'desktop_open': 'off', 'start': 'off', 'desktop_start': 'off', 'desktop_resume': 'suspended', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
+POST = {'desktop_open': 'off', 'start': 'running', 'desktop_start': 'running', 'desktop_resume': 'running', 'resume': 'running', 'shutdown': 'off', 'desktop_shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
 
 
 def readiness(action, status, target):
@@ -30,7 +30,7 @@ def readiness(action, status, target):
         return 'operator_review_required'
     if status['power'] != PRE[action]:
         return 'wrong_power_state'
-    if action in ('desktop_shutdown', 'desktop_start', 'desktop_resume', 'link_up', 'link_down'):
+    if action in ('desktop_shutdown', 'desktop_open', 'desktop_start', 'desktop_resume', 'link_up', 'link_down'):
         return 'check_interactive_desktop'
     if action in BROKER_ACTIONS:
         return 'operator_ticket_required' if target.broker and target.broker.ticket else 'local_confirmation_required'
@@ -180,7 +180,7 @@ class Engine:
             status['catalog'] = {'status': 'inconsistent'}
         status['actions'] = {action: readiness(action, status, target) for action in ACTIONS
                              if (action in target.actions if action in BROKER_ACTIONS else
-                                 (action not in GUEST and action not in ('desktop_shutdown', 'desktop_start', 'desktop_resume')) or target.pipe)}
+                                 (action not in GUEST and action not in ('desktop_shutdown', 'desktop_open', 'desktop_start', 'desktop_resume')) or target.pipe)}
         return status
 
     def guest_status(self, vm, *, window=False):
@@ -270,6 +270,9 @@ class Engine:
         if action == 'cancel_sysprep':
             observed = self.guest_panel(vm)
             require(observed['window'] == 'cancel-available' and observed['guest_permits_cancel'], 'guest_consent_required')
+        if action == 'desktop_open':
+            require(target.min_free_mib >= 8192, 'boot_guard_required')
+            self.backend.desktop_open(target, execute=False)
         if action in ('desktop_start', 'desktop_resume'):
             require(target.min_free_mib >= 8192, 'boot_guard_required')
             self.backend.desktop_start(target, execute=False, resume=action == 'desktop_resume')

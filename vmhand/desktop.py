@@ -44,7 +44,7 @@ def toolbar_point(u, bar):
 
 
 class Desktop:
-    def __init__(self, exe, name, guard):
+    def __init__(self, exe, name, guard, *, home=False):
         require(os.name == 'nt' and c.sizeof(c.c_void_p) == 8, 'windows_x64_required')
         require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{2,63}', name), 'unsupported_display_name')
         self.name, self.guard = name, guard
@@ -62,7 +62,7 @@ class Desktop:
             size = w.DWORD(len(buf))
             image = bind(k, 'QueryFullProcessImageNameW', w.BOOL, w.HANDLE, w.DWORD, w.LPWSTR, c.c_void_p)
             require(image(self.process, 0, buf, c.byref(size)) and Path(buf.value) == exe, 'gui_owner_unknown')
-            self.verify()
+            self.verify(home=home)
         except BaseException:
             self.close()
             raise
@@ -105,14 +105,15 @@ class Desktop:
                 c.byref(n)) and 0 < n.value < len(buf) - 1, 'text_unavailable')
         return buf.value
 
-    def verify(self, dialog=None):
+    def verify(self, dialog=None, *, home=False):
         wait = bind(self.kernel, 'WaitForSingleObject', w.DWORD, w.HANDLE, w.DWORD)
         require(wait(self.process, 0) == 258, 'gui_replaced')
         frame = self.frame
         require(self.front() == (dialog or frame) and self.owner(frame) == self.pid and
                 self.cls(frame) == 'VMUIFrame' and not self.u.IsIconic(frame) and
                 bool(self.u.IsWindowEnabled(frame)) == (dialog is None), 'foreground_changed')
-        require(self.text(frame) == self.name + ' - VMware Workstation', 'active_vm_mismatch')
+        expected = 'VMware Workstation' if home else self.name + ' - VMware Workstation'
+        require(self.text(frame) == expected, 'active_vm_mismatch')
         top = self.visible()
         require([h for h in top if self.cls(h) == 'VMUIFrame'] == [frame] and
                 [h for h in top if self.cls(h) == '#32770'] == ([dialog] if dialog else []), 'dialog_changed')

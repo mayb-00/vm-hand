@@ -10,7 +10,7 @@ NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
 WORKSPACE_ACTIONS = ('workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run', 'workspace_batch')
 BROKER_ACTIONS = ('tools_batch_form', 'tools_session', 'tools_inventory', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', *WORKSPACE_ACTIONS)
-ACTIONS = ('start', 'desktop_start', 'desktop_resume', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down')
+ACTIONS = ('start', 'desktop_open', 'desktop_start', 'desktop_resume', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down')
 
 
 class Denied(Exception):
@@ -119,7 +119,7 @@ def load(path):
         if pipe is not None:
             require(isinstance(pipe, str) and re.fullmatch('[0-9a-f]{32}', pipe) and 'vmx' in hashes)
             require(all(t.pipe != pipe for t in targets.values()))
-        require(not {'cancel_sysprep', 'file_trial', 'file_sample', 'desktop_shutdown', 'desktop_start', 'desktop_resume', 'link_up', 'link_down'}.intersection(acts) or pipe is not None)
+        require(not {'cancel_sysprep', 'file_trial', 'file_sample', 'desktop_shutdown', 'desktop_open', 'desktop_start', 'desktop_resume', 'link_up', 'link_down'}.intersection(acts) or pipe is not None)
         broker = None
         require(('broker' in spec) == bool(set(BROKER_ACTIONS).intersection(acts)))
         require('tools_window' not in acts or pipe is not None)

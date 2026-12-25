@@ -188,6 +188,41 @@ class Workstation:
         with panel.connect(self.policy, vm) as link:
             return record.recover(link)
 
+    def desktop_open(self, vm, *, execute):
+        from . import saved
+        from .desktop import Desktop
+        require(os.name == 'nt' and vm.pipe is not None, 'desktop_unavailable')
+        exe = self.policy.binary('vmware')
+
+        def guard():
+            self.policy.current()
+            panel.verify_config(vm)
+            saved.require_cold(vm.vmx)
+            require(self.vmrun('list').strip() == b'Total running VMs: 0' and
+                    self.status(vm)['power'] == 'off', 'cold_required')
+            require(available_mib() >= max(8192, vm.min_free_mib), 'low_memory')
+
+        guard()
+        desktop = Desktop(exe, vm.vmx.stem, guard, home=True)
+        try:
+            require(not any(desktop.cls(h)=='#32768' for h in desktop.verify(home=True)), 'menu_already_open')
+            if not execute:
+                return
+            # No -x, no power operation, no keyboard events and no password handling.
+            run(exe, [str(vm.vmx)], 5, gui=True)
+            deadline = time.monotonic()+15
+            while time.monotonic() < deadline:
+                require(desktop.front()==desktop.frame, 'foreground_changed')
+                if desktop.text(desktop.frame) == desktop.name+' - VMware Workstation':
+                    desktop.verify()
+                    guard()
+                    desktop.verify()
+                    return
+                time.sleep(.25)
+            raise Denied('tab_not_observed')
+        finally:
+            desktop.close()
+
     def desktop_start(self, vm, *, execute, resume=False):
         from . import saved
         from .desktop import Desktop
@@ -287,6 +322,8 @@ class Workstation:
             return self.vmrun('stop' if action == 'shutdown' else 'suspend', path, 'soft', timeout=50)
         if action in ('link_up', 'link_down'):
             return self.desktop_link(vm, action, execute=True)
+        if action == 'desktop_open':
+            return self.desktop_open(vm, execute=True)
         if action in ('desktop_start', 'desktop_resume'):
             return self.desktop_start(vm, execute=True, resume=action == 'desktop_resume')
         if action == 'desktop_shutdown':
