@@ -1,7 +1,7 @@
 """Goal-level navigation. Never creates grants, dispatches actions or invents new IDs."""
 from .policy import BROKER_ACTIONS, WORKSPACE_ACTIONS, Denied, require
 
-GOALS = ('running', 'off', 'suspended', 'panel', 'file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down', 'checkpoint', 'recover')
+GOALS = ('running', 'off', 'suspended', 'panel', 'file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down', 'checkpoint', 'recover', 'experiment', 'desktop_open')
 
 
 def suggest(engine, vm, goal, request_id=None):
@@ -15,6 +15,27 @@ def suggest(engine, vm, goal, request_id=None):
         return dict(**result, status=status, reason=reason,
                     next_call={'tool': tool, 'arguments': dict(vm=vm, **kwargs)} if tool else None)
 
+    if goal == 'experiment':
+        key = request_id if request_id is not None else target.experiment
+        if not key:
+            return step('blocked', 'experiment_id_required')
+        try:
+            status = engine.experiment_status(vm, key)
+        except Denied as exc:
+            return step('review', str(exc))
+        result['experiment_id'] = key
+        state = status['status']
+        result['experiment_status'] = state
+        if state == 'verified':
+            return step('observed', 'verify_local_report', 'job_result', request_id=key+'-batch')
+        if state in ('closed', 'review', 'stop_requested') or status.get('stop_requested'):
+            prior = status.get('next_receipt')
+            if prior:
+                return step('review', 'do_not_repeat', 'receipt', request_id=prior)
+            return step('review', 'do_not_repeat')
+        if state == 'available':
+            return step('check', 'invitation_available', 'experiment_status', experiment_id=key)
+        return step('check', 'observe_without_resubmitting', 'experiment_status', experiment_id=key)
     if goal == 'recover':
         require(request_id is not None, 'request_id_required')
         try:
@@ -65,9 +86,11 @@ def suggest(engine, vm, goal, request_id=None):
         action = goal
     if action not in target.actions:
         return step('blocked', 'not_allowed')
-    if action in ('start', 'desktop_start', 'resume', 'desktop_resume') and state['host_available_mib'] < target.min_free_mib:
+    if action in ('start', 'desktop_open', 'desktop_start', 'resume', 'desktop_resume') and state['host_available_mib'] < target.min_free_mib:
         return step('blocked', 'low_memory')
-    if action == 'checkpoint' and power != 'off':
+    if action == 'desktop_open':
+        result['prerequisite'] = 'empty_workstation_foreground'
+    if action in ('checkpoint', 'desktop_open') and power != 'off':
         return step('blocked', 'cold_off_required')
     if action in ('tools_trial', 'tools_window', 'tools_form'):
         result['prerequisite'] = ('interactive_desktop_and_operator_ticket' if target.broker and target.broker.ticket

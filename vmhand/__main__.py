@@ -15,7 +15,7 @@ def main():
                          'restore_review': ('vm', 'anchor', 'safety'),
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
                          'collect_results': ('vm', 'experiment_id'), 'export-results': ('vm', 'experiment_id'),
-                         'experiment_status': ('vm', 'experiment_id'), 'run_experiment': ('vm', 'experiment_id'),
+                         'wait_experiment': ('vm', 'experiment_id'), 'experiment_status': ('vm', 'experiment_id'), 'run_experiment': ('vm', 'experiment_id'),
                          'stop_experiment': ('vm', 'experiment_id'), 'receipt': ('vm', 'request_id'), 'job_result': ('vm', 'request_id'), 'wait': ('vm', 'goal')}.items():
         cmd = commands.add_parser(name)
         for field in fields:
@@ -28,6 +28,8 @@ def main():
             cmd.add_argument('--cross-check', action='store_true')
         if name == 'guide':
             cmd.add_argument('--request-id')
+        if name == 'wait_experiment':
+            cmd.add_argument('--seconds', type=int, default=30)
         if name == 'wait':
             cmd.add_argument('--seconds', type=int, default=20)
     reconcile = commands.add_parser('reconcile', allow_abbrev=False)

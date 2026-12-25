@@ -7,7 +7,7 @@ from mcp.types import ToolAnnotations
 
 Action = Literal['start', 'desktop_open', 'desktop_start', 'desktop_resume', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'tools_inventory', 'tools_session', 'tools_batch_form', 'workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run', 'workspace_batch', 'link_up', 'link_down']
 Goal = Literal['running', 'off', 'suspended']
-Intent = Literal['running', 'off', 'suspended', 'panel', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'tools_inventory', 'tools_session', 'tools_batch_form', 'workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run', 'workspace_batch', 'link_up', 'link_down', 'checkpoint', 'recover']
+Intent = Literal['running', 'off', 'suspended', 'panel', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'tools_inventory', 'tools_session', 'tools_batch_form', 'workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run', 'workspace_batch', 'link_up', 'link_down', 'checkpoint', 'recover', 'experiment', 'desktop_open']
 
 
 def server(engine):
@@ -24,7 +24,7 @@ def server(engine):
 
     @app.tool(annotations=read)
     async def guide(vm: str, goal: Intent, request_id: str | None = None) -> dict[str, Any]:
-        """Suggest one read-only next call, never an action. For recover pass the original request_id only."""
+        """Suggest a read-only next call. For recover pass the original request ID. For experiment use the invited ID or pass the original experiment ID as request_id."""
         return await to_thread(engine.call, 'guide', vm=vm, goal=goal, request_id=request_id)
 
     @app.tool(annotations=read)
@@ -51,6 +51,11 @@ def server(engine):
     def receipt(vm: str, request_id: str) -> dict[str, Any]:
         """Read a prior action. Only verified means the expected result was observed."""
         return engine.call('receipt', vm=vm, request_id=request_id)
+
+    @app.tool(annotations=read)
+    async def wait_experiment(vm: str, experiment_id: str, seconds: int = 30) -> dict[str, Any]:
+        """Wait 1–120 seconds for an invited operator to retire or stop. Inspect status; timeout is not retry permission."""
+        return await to_thread(engine.call, 'wait_experiment', vm=vm, experiment_id=experiment_id, seconds=seconds)
 
     @app.tool(annotations=read)
     async def collect_results(vm: str, experiment_id: str) -> dict[str, Any]:

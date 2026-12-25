@@ -126,11 +126,14 @@ class Operations(TestCase):
             data = queue.offer(e.policy.target('lab'), 'review01', 'c'*32, int(time.time())+120)
             queue.write(invitation, data)
             self.assertEqual(act('experiment_status')['status'], 'available')
+            self.assertEqual(e.guide('lab', 'experiment')['reason'], 'invitation_available')
             self.assertFalse(act('run_experiment','review02')['ok'])
             self.assertEqual(act('run_experiment')['status'], 'requested')
             self.assertEqual(start.read_bytes(), data)
             self.assertEqual(act('run_experiment')['status'], 'requested')
+            self.assertEqual(e.guide('lab','experiment')['reason'], 'observe_without_resubmitting')
             self.assertEqual(act('stop_experiment')['status'], 'stop_requested')
+            self.assertIsNone(e.guide('lab','experiment')['next_call'])
             self.assertFalse(act('run_experiment')['ok'])
             self.assertTrue(stop.is_file())
             self.assertFalse(cycle.exists())
@@ -565,7 +568,7 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','collect_results','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','collect_results','wait_experiment','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)

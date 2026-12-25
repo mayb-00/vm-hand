@@ -63,6 +63,8 @@ python -I operator/cycle.py --config <策略绝对路径> lab project01 --experi
 
 ### 让模型用一个编号请求已审核的实验
 
+`guide lab experiment` 自动选取策略中的邀请；撤权后可用 `guide lab experiment --request-id project01` 复查原实验。`guide` 从不提交请求。对于使用一次性邀请的实验，可在 Windows 调用 `wait_experiment lab project01 --seconds 30`（MCP 同名，1–120 秒）。它使用账本目录事件，等待操作者结束、停止标记或超时，不轮询虚拟机。`operator_retired` 是观察到结束标记，不代表成功；以 `status=verified` 和实际结果为准。超时只读取已有进度，不能重派；若停止标记已出现，正在执行的动作仍可稍后完成。未使用邀请的独立实验直接用 `experiment_status`。
+
 1. 操作者准备上面的冷实验策略、审查输入、确定预期结果。另给模型一份策略，使用同一目标、别名和回执目录，`actions = []`，仅在该目标添加 `experiment = "project01"`，不包含 broker。不要把两份策略合并。没有 `experiment` 字段就没有模型请求入口。
 2. 操作者在完整冷实验批准命令后增加 `--await-request`，这样不会立刻开机。控制器最多 120 秒等待一次精确请求，通过 Windows 目录事件唤醒。超时、操作者退出、目标变化、预检失败均不派发。窗口到期只限制开始接单；执行中的动作不会因窗口到期而强制中断。凭单仍只有操作者在各步骤分别签发。
 3. 模型通过 `inventory` 获得唯一工作包编号，`experiment_status(vm, experiment_id)` 查看 `available` 后可调用 `run_experiment(vm, experiment_id)`。请求只写本地一次标记，不启动宿主程序，不包含任何路径、凭据、程序参数或策略。`requested` 不是执行证明。`stop_experiment` 仅请求后续检查点停止，不能撤销已经派发的操作；停止可能保留运行中的 VM。不要因断线再提交。
