@@ -4,7 +4,7 @@ import threading
 import time
 
 from . import baseline
-from .policy import Denied, checked_path, digest, require
+from .policy import Denied, TOKEN, checked_path, digest, require
 from .setup import verify_publisher
 from .workstation import parse_list
 
@@ -53,13 +53,17 @@ def observe_window(child, backend, vm):
         return vitals.observe(link, 900, available_mib, guard)
 
 
-def run(backend, vm, action='tools_trial'):
+def run(backend, vm, action='tools_trial', request_id=None):
     window = action == 'tools_window'
     _, library = review(backend, vm, action)
     verify_publisher(library)
     app, dll = review(backend, vm, action)
     verb = 'guest-window' if window else 'guest-trial'
-    child = subprocess.Popen([app, verb, vm.vmx, vm.broker.vault, dll, vm.broker.vix_hash],
+    args = [app, verb, vm.vmx, vm.broker.vault, dll, vm.broker.vix_hash]
+    if vm.broker.ticket:
+        require(isinstance(request_id, str) and TOKEN.fullmatch(request_id), 'invalid_request_id')
+        args.append(request_id)
+    child = subprocess.Popen(args,
                              cwd=app.parent, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if window else subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, close_fds=True, shell=False)
     report = observe_window(child, backend, vm) if window else None

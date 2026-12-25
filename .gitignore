@@ -12,6 +12,7 @@
 !/operator/*.cs
 !/operator/*.ps1
 !/operator/identity.py
+!/operator/issue.py
 !/tests/
 !/tests/*.py
 !/docs/

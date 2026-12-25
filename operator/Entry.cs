@@ -53,8 +53,10 @@ namespace VmHand.Operator {
         }
         [STAThread] static int Main(string[] args) {
             try {
-                if (args.Length!=5) return 2;
+                if (args.Length!=5 && args.Length!=6) return 2;
                 string verb=args[0],path=args[1],root=args[2];
+                bool ticket=args.Length==6;
+                if (ticket) Permit.Consume(root,path,verb,args[5],System.Reflection.Assembly.GetExecutingAssembly().Location,args[4]);
                 if (verb=="guest-enroll") return GuestEntry.Show(path,root,args[3],args[4]);
                 if (verb=="forget" || verb=="guest-forget") {
                     bool local=verb=="guest-forget";
@@ -73,7 +75,7 @@ namespace VmHand.Operator {
                         "登录一次，在来宾 Windows 临时目录新建 4096 字节随机文件，回收核验后仅删除本次文件并退出 API 会话。失败可能留下临时文件。不会启动程序或解锁桌面。";
                     if (window) question+="\n\n另在来宾运行约 16 分钟的 COM1 只读计时检查。期间仅请求来宾防空闲睡眠，返回计时、桌面和网络标志；不改变电源计划。请勿同时使用串口。";
                     var confirmation=System.Diagnostics.Stopwatch.StartNew();
-                    if (MessageBox.Show(question+"\n请在 60 秒内确认。\n"+path,window ? "VM Hand · 一次双端计时验证" : program ? "VM Hand · 交互环境验证" : "VM Hand · 一次文件验证",
+                    if (!ticket && MessageBox.Show(question+"\n请在 60 秒内确认。\n"+path,window ? "VM Hand · 一次双端计时验证" : program ? "VM Hand · 交互环境验证" : "VM Hand · 一次文件验证",
                         MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
                     if (confirmation.ElapsedMilliseconds>=60000) return 10;
                     int outcome;

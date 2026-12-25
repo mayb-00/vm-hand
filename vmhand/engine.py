@@ -25,7 +25,7 @@ def readiness(action, status, target):
     if action == 'desktop_shutdown':
         return 'check_interactive_desktop'
     if action in ('tools_trial', 'tools_window'):
-        return 'local_confirmation_required'
+        return 'operator_ticket_required' if target.broker and target.broker.ticket else 'local_confirmation_required'
     if action in GUEST:
         return 'check_guest_panel' if action == 'cancel_sysprep' else 'check_job_session'
     if action in BOOT and status['host_available_mib'] < target.min_free_mib:

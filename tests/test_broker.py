@@ -1,4 +1,5 @@
 from pathlib import Path
+import runpy
 import subprocess
 import tempfile
 from unittest import TestCase
@@ -100,9 +101,41 @@ baseline = 2
             self.assertEqual(denied['reason'], 'window_not_verified')
             self.assertTrue(denied['held'])
 
+    def test_operator_only_permit_cannot_be_reissued(self):
+        self.cfg.write_text(self.text+'ticket=true\n', encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        issue = runpy.run_path(str(Path(__file__).resolve().parents[1]/'operator/issue.py'))['issue']
+        vault = self.engine.policy.target('test').broker.vault
+        permit = vault/'permit-trialabc'
+        with patch.dict(issue.__globals__, verify_publisher=lambda _: None):
+            issue(self.engine, 'test', 'tools_trial', 'trialabc')
+            fields = permit.read_bytes().decode('utf8').split('\n')
+            self.assertEqual(fields[:3], ['VH-ONCE-1', 'trialabc', 'guest-trial'])
+            self.assertEqual(fields[5:7], [digest(self.app),digest(self.dll)])
+            self.assertEqual(len(fields), 9)
+            with self.assertRaises(Denied):
+                issue(self.engine, 'test', 'tools_trial', 'trialabc')
+            permit.rename(vault/'permit-trialabc.spent')
+            with self.assertRaises(Denied):
+                issue(self.engine, 'test', 'tools_trial', 'trialabc')
+            self.assertFalse(permit.exists())
+            self.process.assert_not_called()
+        self.assertEqual(self.engine.call('issue')['reason'], 'unknown_tool')
+
+    def test_ticket_mode_passes_only_the_bound_request_id(self):
+        self.cfg.write_text(self.text+'ticket=true\n', encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        self.process.return_value.wait.return_value = 117
+        self.assertEqual(self.call()['stage'], 'verified')
+        args = self.process.call_args.args[0]
+        self.assertEqual(len(args), 7)
+        self.assertEqual(args[-1], 'trialabc')
+        self.assertTrue(self.call()['prior'])
+        self.process.assert_called_once()
+
     def test_closed_schema(self):
         for text in [self.text.replace('"tools_trial"',''), self.text.split('[vm.test.broker]')[0],
-                     self.text+'program="other"\n', self.text.replace('/vault"','/ledger"')]:
+                     self.text+'ticket=1\n', self.text+'program="other"\n', self.text.replace('/vault"','/ledger"')]:
             self.cfg.write_text(text, encoding='utf8')
             with self.assertRaises(Denied):
                 load(self.cfg)

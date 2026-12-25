@@ -43,6 +43,7 @@ class Broker:
     helper_hash: str
     vix_hash: str
     baseline: int
+    ticket: bool = False
 
 
 @dataclass(frozen=True)
@@ -118,7 +119,8 @@ def load(path):
         require('tools_window' not in acts or pipe is not None)
         if 'broker' in spec:
             b = spec['broker']
-            require(isinstance(b, dict) and set(b) == {'helper', 'vault', 'helper_hash', 'vix_hash', 'baseline'})
+            require(isinstance(b, dict) and set(b) - {'ticket'} == {'helper', 'vault', 'helper_hash', 'vix_hash', 'baseline'})
+            require(type(b.get('ticket', False)) is bool)
             helper = checked_path(b['helper'])
             vault = checked_path(b['vault'], True)
             require(helper.name == 'VMHand.Local.exe' and type(b['baseline']) is int and b['baseline'] > 0)
@@ -126,6 +128,6 @@ def load(path):
             require(all(not vault.is_relative_to(d) and not d.is_relative_to(vault)
                         for d in (root, vmx.parent, state, helper.parent)))
             require(not helper.is_relative_to(vmx.parent) and not helper.is_relative_to(state))
-            broker = Broker(helper, vault, b['helper_hash'], b['vix_hash'], b['baseline'])
+            broker = Broker(helper, vault, b['helper_hash'], b['vix_hash'], b['baseline'], b.get('ticket', False))
         targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe, broker)
     return Policy(root, hashes, state, targets, path, identity)

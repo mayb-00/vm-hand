@@ -77,7 +77,7 @@ namespace VmHand.Operator {
             Trials(folder);
             string vm=Path.Combine(folder,"fixture.vmx");
             string other=Path.Combine(folder,"other.vmx");
-            File.WriteAllText(vm,"synthetic");File.WriteAllText(other,"synthetic");
+            File.WriteAllText(vm,"synthetic");File.WriteAllText(other,"different synthetic");
             string root=Path.Combine(folder,"local");
             var store=new LocalStore(root,vm,true);
             string text="synthetic-临时-"+Guid.NewGuid().ToString("N");
@@ -98,6 +98,22 @@ namespace VmHand.Operator {
             var pair=Encoding.UTF8.GetBytes("LAB\\fixture\n"+text+"\0");
             guest.Save(pair);
             LocalStore.Check(guest.Exists() && store.Exists());
+            long now=(DateTime.UtcNow.Ticks-621355968000000000L)/10000000L;
+            foreach (string id in new string[]{"valid000", "expired0", "future00", "changed0", "otherjob"}) {
+                string filePath=Path.Combine(root,"permit-"+id);
+                string verb=id=="otherjob" ? "guest-transfer" : "guest-trial";
+                long issued=id=="expired0" ? now-121 : id=="future00" ? now+600 : now;
+                string data=String.Join("\n","VH-ONCE-1",id,verb,vm,LocalStore.Hash(vm),LocalStore.Hash(vm),"fixture",issued.ToString(System.Globalization.CultureInfo.InvariantCulture),"");
+                File.WriteAllText(filePath,data,new UTF8Encoding(false));
+                bool accepted=false;
+                try { Permit.Consume(root,vm,"guest-trial",id,id=="changed0" ? other : vm,"fixture");accepted=true; }
+                catch (InvalidOperationException) { }
+                LocalStore.Check(accepted==(id=="valid000") && File.Exists(filePath+".spent"));
+                File.WriteAllText(filePath,data);
+                bool again=false;
+                try { Permit.Consume(root,vm,"guest-trial",id,vm,"fixture");again=true; } catch (InvalidOperationException) { }
+                LocalStore.Check(!again);File.Delete(filePath);File.Delete(filePath+".spent");
+            }
             guest.Forget();
             LocalStore.Check(!guest.Exists() && store.Exists());
             Array.Clear(pair,0,pair.Length);

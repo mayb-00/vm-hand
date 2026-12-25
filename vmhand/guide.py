@@ -64,7 +64,8 @@ def suggest(engine, vm, goal, request_id=None):
     if action == 'checkpoint' and power != 'off':
         return step('blocked', 'cold_off_required')
     if action in ('tools_trial', 'tools_window'):
-        result['prerequisite'] = 'interactive_desktop_and_local_confirmation'
+        result['prerequisite'] = ('interactive_desktop_and_operator_ticket' if target.broker and target.broker.ticket
+                                  else 'interactive_desktop_and_local_confirmation')
     if action in ('file_trial', 'tools_trial', 'tools_window') and power != 'running':
         return step('blocked', 'running_guest_required')
     if action in ('shutdown', 'desktop_shutdown', 'suspend'):
