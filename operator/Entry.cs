@@ -72,7 +72,13 @@ namespace VmHand.Operator {
                     var fields=verb.Split(':');
                     using (var api=new Workstation(args[3],args[4],path)) {
                         byte[] key=new LocalStore(root,path,false).Read();
-                        try { api.Cold(key,fields[0],args[5],fields[1]); }
+                        try {
+                            if (fields[0]=="cold-restore") {
+                                api.RestoreChild(key,fields[1],fields[2],fields[3]);
+                                return 46;
+                            }
+                            api.Cold(key,fields[0],args[5],fields[1]);
+                        }
                         finally { Array.Clear(key,0,key.Length); }
                     }
                     return fields[0]=="cold-start" ? 45 : fields[0]=="cold-create" ? 42 : 41;

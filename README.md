@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.9.5 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 0.9.6 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 一次配置
 

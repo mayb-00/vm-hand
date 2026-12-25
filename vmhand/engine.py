@@ -248,6 +248,11 @@ class Engine:
 
     def receipt(self, vm, request_id):
         journal, hold = self.paths(vm, request_id)
+        special = journal.with_suffix('.recovery')
+        is_restore = special.exists()
+        if is_restore:
+            require(not journal.exists(), 'request_conflict')
+            journal = special
         require(journal.is_file(), 'no_receipt')
         checked_path(str(journal))
         require(journal.stat().st_size <= 4096, 'invalid_receipt')
@@ -262,6 +267,20 @@ class Engine:
         except (ValueError, RecursionError):
             raise Denied('invalid_receipt') from None
         require(all(isinstance(r, dict) for r in records), 'invalid_receipt')
+        if is_restore:
+            first = records[0]
+            require(set(first) == {'stage', 'binding', 'anchor', 'safety', 'collected', 'disposable'} and
+                    first['collected'] is True and first['disposable'] is True and
+                    all(isinstance(first[k], str) and TOKEN.fullmatch(first[k]) for k in ('anchor', 'safety')) and
+                    len({first['anchor'], first['safety'], request_id}) == 3, 'invalid_receipt')
+            context = 'cold-restore:' + first['anchor'] + ':' + first['safety']
+            require(first['binding'] == binding(self.policy.target(vm), request_id, context), 'receipt_mismatch')
+            require(records[1:] in ([], [{'stage':'dispatched'}], [{'stage':'unconfirmed'}],
+                    [{'stage':'dispatched'}, {'stage':'unconfirmed'}],
+                    [{'stage':'dispatched'}, {'stage':'cold_verified', 'guest':'not_tested'}]) and
+                    first['stage'] == 'reserved', 'invalid_receipt')
+            return dict(vm=vm, request_id=request_id, action='cold_restore', stage=records[-1]['stage'],
+                        held=hold.exists(), scope='bound', guest='not_tested')
         scoped = 'binding' in records[0]
         first = {'action', 'stage', 'binding'} if scoped else {'action', 'stage'}
         require(set(records[0]) == first and all(set(r) == {'stage'} for r in records[1:]), 'invalid_receipt')
@@ -278,6 +297,7 @@ class Engine:
 
     def apply(self, vm, action, request_id):
         journal, hold = self.paths(vm, request_id)
+        require(not journal.with_suffix('.recovery').exists(), 'request_conflict')
         if journal.exists():
             row = self.receipt(vm, request_id)
             require(row['action'] == action, 'request_conflict')

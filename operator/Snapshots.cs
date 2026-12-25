@@ -12,6 +12,33 @@ namespace VmHand.Operator {
         [DllImport(Lib)] static extern int VixVM_CreateSnapshot(int vm,byte[] name,IntPtr description,int flags,int props,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern ulong VixVM_GetCurrentSnapshot(int vm,out int current);
 
+        [DllImport(Lib)] static extern ulong VixSnapshot_GetParent(int snapshot,out int parent);
+        [DllImport(Lib)] static extern int VixVM_RevertToSnapshot(int vm,int snapshot,int options,int props,IntPtr callback,IntPtr data);
+
+        internal void RestoreChild(byte[] secret,string expected,string anchor,string safety) {
+            LocalStore.Check(anchor!=safety);
+            string first=Sha(Encoding.ASCII.GetBytes("vmhand-"+anchor));
+            string last=Sha(Encoding.ASCII.GetBytes("vmhand-"+safety));
+            Query(secret,false,delegate(int vm) {
+                LocalStore.Check(Manifest(vm)==expected);
+                int current=0,parent=0;
+                try {
+                    int state;
+                    LocalStore.Check(VixVM_GetCurrentSnapshot(vm,out current)==0 && LabelHash(current)==last &&
+                        Vix_GetProperties(current,4205,out state,0)==0 && state==2);
+                    LocalStore.Check(VixSnapshot_GetParent(current,out parent)==0 && LabelHash(parent)==first &&
+                        Vix_GetProperties(parent,4205,out state,0)==0 && state==2);
+                    LocalStore.Check(Manifest(vm)==expected && Vix_GetProperties(vm,129,out state,0)==0 && state==2);
+                    const int SuppressPowerOn=0x0080;
+                    Finish(VixVM_RevertToSnapshot(vm,parent,SuppressPowerOn,0,IntPtr.Zero,IntPtr.Zero),0,120000);
+                    LocalStore.Check(Current(vm)==first);
+                } finally {
+                    if (parent!=0) Vix_ReleaseHandle(parent);
+                    if (current!=0) Vix_ReleaseHandle(current);
+                }
+            },true);
+        }
+
         static string LabelHash(int snapshot) {
             IntPtr text=IntPtr.Zero;
             try {

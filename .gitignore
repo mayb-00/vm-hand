@@ -14,6 +14,7 @@
 !/operator/identity.py
 !/operator/issue.py
 !/operator/cold.py
+!/operator/restore.py
 !/tests/
 !/tests/*.py
 !/docs/
