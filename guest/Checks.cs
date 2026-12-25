@@ -61,6 +61,7 @@ namespace VmHand {
             Check(Batch.Valid("testpack",new string('a',64)) && !Batch.Valid("testpack --x",new string('a',64)) &&
                   !Batch.Valid("testpack",new string('a',64)+"\n"));
             const string probe=@"LAB\Tester";
+            Check(ConsoleState.Classify(1,-1,"",null,null)==0 && ConsoleState.Classify(0,2,"",null,null)==0);
             Check(ConsoleState.Classify(0,0,"Tester","LAB",probe)==2);
             Check(ConsoleState.Classify(0,1,"tester","lab",probe)==3);
             Check(ConsoleState.Classify(1,0,"",null,null)==1 && ConsoleState.Classify(0,1,"",null,null)==1);

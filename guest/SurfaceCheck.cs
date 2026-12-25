@@ -53,7 +53,7 @@ internal static class SurfaceCheck {
                 try {
 #if SURFACE_UIA
                     string tree=window.DescribeAutomation();
-                    if (!tree.StartsWith("0 -1 ",StringComparison.Ordinal) || tree.Split('\n').Length<5 ||
+                    if (!tree.StartsWith("0 -1 ",StringComparison.Ordinal) || !UiaProjection.HasClientPattern(tree) ||
                         tree.Contains("Ready") || tree.Contains("Convert")) return 7;
 #endif
                     string description=window.DescribeControls();

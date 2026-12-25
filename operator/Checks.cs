@@ -133,6 +133,10 @@ namespace VmHand.Operator {
             }
         }
         static int Main(string[] args) {
+            var sample=Mks.Sequence(new byte[]{65,33,0});
+            LocalStore.Check(sample.Length==6 && sample[0].Unicode==65 && sample[1].Down==0 && sample[4].Vk==13);
+            LocalStore.Check(Mks.Command("mks-query")=="MKS query" && Mks.Command("mks-space")=="MKS sendKeyEvent 2883591 0" &&
+                Mks.Command("mks-space ")==null && Mks.Command("mks-type")==null && Mks.Command(null)==null);
             if (args.Length!=1) return 2;
             var observed=new System.Collections.Generic.HashSet<int>();
             foreach (int power in new int[] { 0x808, 8, 2, 32 })

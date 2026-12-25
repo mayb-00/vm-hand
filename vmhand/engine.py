@@ -403,7 +403,8 @@ class Engine:
 
     def apply(self, vm, action, request_id):
         journal, hold = self.paths(vm, request_id)
-        require(not journal.with_suffix('.recovery').exists(), 'request_conflict')
+        require(not journal.with_suffix('.recovery').exists() and
+                not os.path.lexists(journal.with_suffix('.display')), 'request_conflict')
         if journal.exists():
             row = self.receipt(vm, request_id)
             require(row['action'] == action, 'request_conflict')

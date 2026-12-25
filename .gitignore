@@ -21,6 +21,7 @@
 !/operator/finish.py
 !/operator/launch.py
 !/operator/console.py
+!/operator/display.py
 !/tests/
 !/tests/*.py
 !/docs/

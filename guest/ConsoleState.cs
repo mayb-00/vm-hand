@@ -12,6 +12,7 @@ namespace VmHand {
 
         internal static int Classify(int state,int flags,string user,string domain,string probe) {
             if (state!=0 && state!=1) return 0; // WTSActive or WTSConnected
+            if (flags!=0 && flags!=1) return 0;
             if (user==String.Empty) return 1;
             if (state!=0 || String.IsNullOrWhiteSpace(user) || String.IsNullOrWhiteSpace(domain) ||
                 user.Contains("\\") || domain.Contains("\\") ||

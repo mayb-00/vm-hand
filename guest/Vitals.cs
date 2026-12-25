@@ -22,6 +22,14 @@ namespace VmHand {
             if (samples!=0 && ms-last<500) return;
             gap=Math.Max(gap,ms-last);last=ms;samples++;
         }
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
+        [DllImport("user32.dll")] static extern IntPtr GetProcessWindowStation();
+        static char Named(IntPtr obj,string wanted) {
+            int length;var name=new StringBuilder(64);
+            if (obj==IntPtr.Zero || !GetUserObjectInformation(obj,2,name,128,out length)) return 'U';
+            return String.Equals(name.ToString(),wanted,StringComparison.OrdinalIgnoreCase) ? 'Y' : 'N';
+        }
         internal static char Desktop() {
             uint id=WTSGetActiveConsoleSessionId();
             if (id==0xffffffff) return 'U';
@@ -29,9 +37,11 @@ namespace VmHand {
             IntPtr desk=OpenInputDesktop(0,false,1);
             if (desk==IntPtr.Zero) return 'U';
             try {
-                int length;var name=new StringBuilder(64);
-                if (!GetUserObjectInformation(desk,2,name,128,out length) || WTSGetActiveConsoleSessionId()!=id) return 'U';
-                return String.Equals(name.ToString(),"Default",StringComparison.OrdinalIgnoreCase) ? 'Y' : 'N';
+                char station=Named(GetProcessWindowStation(),"WinSta0");
+                char thread=Named(GetThreadDesktop(GetCurrentThreadId()),"Default");
+                char input=Named(desk,"Default");
+                if (WTSGetActiveConsoleSessionId()!=id) return 'U';
+                return station!='Y' ? station : thread!='Y' ? thread : input;
             } finally { CloseDesktop(desk); }
         }
         internal static char Link() {

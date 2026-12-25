@@ -100,9 +100,17 @@ expect	104	ORCHID 42
 
 `choose` 的第三列是零起始索引。每次 `expect` 等待最多一秒，末行必须是 `expect`；正常关闭并核验退出后返回末次实读标签加 LF，UTF-8 无 BOM。宿主仍需独立预测结果摘要，审核整个包，再按 `workspace-stage` 和 `launch.py` 流程执行。不能把当前屏幕、密码框、许可、安全提示或任意软件交给配置盲操作。不是脚本解释器，不解析变量、路径表达式或命令。新程序必须先确认控件语义与退出行为，失败保留现场，不回退键鼠。
 
+### 便携 CLI 清单（实验性）
+
+`ToolPlan.cs`、`Outputs.cs` 和 `CommandResult.cs` 编译为同目录的 `Experiment.exe`，配合已审核的单个工具映像和 `tool.tsv`。第一行 `tool<TAB>文件名.exe<TAB>小写 SHA256<TAB>毫秒<TAB>预期退出码`，随后至多 8 行 `arg<TAB>字面量`（如 `--help`，词表见源码），UTF-8 无 BOM 且必须有末尾换行。三个结果槽为退出码、小端字节序的 32 位整数，以及 stdout 和 stderr 原始字节。工具的语义与来源仍需审核，名称和摘要不代表沙箱。
+
+该入口还要求 `TokenElevation=0`。在一次实际的 SAFER 私有工作站调查中，管理员角色未启用，但 `TokenElevation=1`、`TokenElevationType=Default`，不满足该要求。不能仅凭角色检查把此环境当作普通交互用户。组合试验中工具入口拒绝，未取得目标程序输出，不能宣称来宾 CLI 清单通过。
+
 ### 可选的 Windows UI Automation 结构探查
 
 `guest/surface.ps1 -Output <新目录> -Automation` 将 `UiaProjection.cs` 编入审核示例。仅在 `NativeSurface.WaitWindow` 已锁定自启进程及窗口后才可调用 `DescribeAutomation()`。独立 MTA 线程绑定同一私有桌面，仅遍历这个根的 ControlView，最多 128 个节点、深度 12，连续两次比对运行时身份和结构。5 秒未完成则放弃本次结果，不强杀提供程序，不交互重试。每行返回从零开始的索引、父索引（根为 -1）、ControlType 数值、可用标记及 Invoke、Value、Toggle、Selection 四种模式可用标记。省略密码子树和无法判断的输入项，不输出标题、文本、账号、句柄和运行时 ID。模式标记不是授权，不调用写入方法。不同提供程序可能不支持非交互站，不把失败当作空窗口。
+
+实测同一来宾窗口的 Win32 枚举有 9 个控件，UIA 只观察到窗口、标题栏及其按钮。两类节点不一一对应。`HasClientPattern` 排除标题栏、菜单栏和禁用控件，只检查至少有一个可用的客户区操作模式；即使通过也不是完整性证明。
 
 ### 非视觉操作单独的 Win32 应用
 

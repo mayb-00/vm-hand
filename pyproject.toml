@@ -4,10 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vm-hand"
-version = "1.0.0.dev18"
+version = "1.0.0.dev19"
 description = "A local, policy-scoped VMware Workstation interface for language models"
 requires-python = ">=3.11"
 dependencies = ["mcp>=1.30,<2"]
+
+[project.optional-dependencies]
+console = ["Pillow>=12.3,<13"]
 
 [project.scripts]
 vm-hand = "vmhand.__main__:main"

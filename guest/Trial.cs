@@ -54,7 +54,9 @@ namespace VmHand {
                 }
                 if (!Environment.UserInteractive || Vitals.Desktop()!='Y') return 83;
                 if (project) {
-                    using (JobScope scope=JobScope.Enter()) return Project.Run(args[1],args[2]);
+                    int result;
+                    using (JobScope scope=JobScope.Enter()) result=Project.Run(args[1],args[2]);
+                    return Environment.UserInteractive && Vitals.Desktop()=='Y' ? result : 83;
                 }
                 if (form) {
                     if (!LabForm.PrivateRun(Cycle)) return 85;

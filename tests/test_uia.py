@@ -57,6 +57,10 @@ sealed class Fake : UiaProjection.Node {
         string rows=UiaProjection.Stable(Tree,17);
         if (rows!="0 -1 50032 1 0 0 0 1\n1 0 50000 1 1 0 0 0\n2 1 50000 0 0 1 0 0\n3 0 50000 1 0 0 1 0\n")
             throw new Exception("unexpected projection");
+        if (!UiaProjection.HasClientPattern(rows)) throw new Exception("missing client");
+        string chrome="0 -1 50032 1 0 0 0 0\n1 0 50037 1 0 0 0 0\n2 1 50000 1 1 0 0 0\n";
+        if (UiaProjection.HasClientPattern(chrome) || UiaProjection.HasClientPattern(chrome+"3 0 50000 0 1 0 0 0\n"))
+            throw new Exception("title bar or disabled control counted");
         Fake f=Tree(); f.child.sibling.id=90; Reject(Tree(),f);
         f=Tree(); f.id=99; f.child=null; Reject(new Fake(98),f);
         f=Tree(); f.child.disabled=true; Reject(Tree(),f);

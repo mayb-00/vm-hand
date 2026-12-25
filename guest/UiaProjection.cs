@@ -117,6 +117,24 @@ namespace VmHand.Sdk {
             for (int i=0;i<a.identities.Count;i++) Check(a.identities[i]==b.identities[i]);
             return a.rows.ToString();
         }
+        // Only accepts our own stable projection. Chrome and descendants of title bars
+        // never count as evidence of an accessible application control.
+        internal static bool HasClientPattern(string rows) {
+            var chrome=new List<bool>();bool found=false;
+            foreach (string row in rows.TrimEnd('\n').Split('\n')) {
+                string[] fields=row.Split(' ');
+                Check(fields.Length==8 && chrome.Count<MaxNodes);
+                int index=Int32.Parse(fields[0],CultureInfo.InvariantCulture);
+                int parent=Int32.Parse(fields[1],CultureInfo.InvariantCulture);
+                int type=Int32.Parse(fields[2],CultureInfo.InvariantCulture);
+                Check(index==chrome.Count && (index==0 ? parent==-1 : parent>=0 && parent<index));
+                bool border=type==50037 || type==50010 || (index!=0 && chrome[parent]);
+                chrome.Add(border);
+                if (index>0 && !border && fields[3]=="1")
+                    for (int i=4;i<8;i++) if (fields[i]=="1") found=true;
+            }
+            return found;
+        }
         internal static string Describe(IntPtr root,int pid) {
             try {
                 string rows=Stable(delegate {

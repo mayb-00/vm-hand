@@ -167,6 +167,27 @@ class Desktop:
                 and not self.selected(m), 'unexpected_menu')
         return m, top
 
+    def attention(self):
+        """Send the vendor's secure attention command only to the verified VM."""
+        m, top = self.open_vm()
+
+        def review(selected):
+            require(self.menus(1) == {m: top} and self.u.GetMenuItemCount(m) == 14 and
+                    self.selected(m) == selected, 'attention_menu_changed')
+            for index, name, ident in ((2, 'Pause', 10402), (4, 'Send Ctrl+Alt+Del', 10403),
+                                       (5, 'Grab Input', 10404), (8, 'Capture Screen', 10406)):
+                require(self.label(m, index) == name and self.u.GetMenuItemID(m, index) == ident,
+                        'attention_menu_changed')
+            require(not self.u.GetMenuState(m, 4, 1024) & 3, 'attention_disabled')
+
+        review([])
+        for pos in (0, 1, 2, 4):
+            self.move(top, 0x28, 0x1500001)
+            review([pos])
+        self.guard()
+        review([4])
+        self.move(top, 13, 0x1c0001)
+
     def open_power(self):
         m, top = self.open_vm()
         self.move(top, 0x28, 0x1500001)

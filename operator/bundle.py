@@ -13,9 +13,9 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 DOCUMENTS = ('README.md', 'examples/lab.toml', 'docs/credentials.md', 'docs/design.md',
              'docs/desktop.md', 'docs/jobs.md', 'docs/operations.md', 'docs/panel.md', 'docs/recovery.md')
-OPERATORS = ('guest/UiaProjection.cs', 'guest/SoftwareSurvey.cs', 'guest/plan.ps1', 'guest/SurfacePlan.cs', 'guest/EnvironmentReport.cs', 'guest/CommandResult.cs', 'guest/Outputs.cs', 'guest/NativeSurface.cs', 'guest/SurfaceCheck.cs', 'guest/SurfaceDemo.cs', 'guest/surface.ps1',
+OPERATORS = ('operator/display.py', 'guest/ToolPlan.cs', 'guest/UiaProjection.cs', 'guest/SoftwareSurvey.cs', 'guest/plan.ps1', 'guest/SurfacePlan.cs', 'guest/EnvironmentReport.cs', 'guest/CommandResult.cs', 'guest/Outputs.cs', 'guest/NativeSurface.cs', 'guest/SurfaceCheck.cs', 'guest/SurfaceDemo.cs', 'guest/surface.ps1',
              'operator/console.py', 'operator/launch.py', 'operator/finish.py', 'operator/project.py', 'operator/cycle.py', 'operator/cold.py', 'operator/restore.py', 'operator/identity.py', 'operator/issue.py')
-BINARIES = ('operator/VMHand.Local.exe', 'guest/VMHAND.ISO')
+BINARIES = ('operator/VMHand.Local.exe', 'guest/VMHAND.ISO', 'operator/VMHand.Mks.exe')
 
 
 def check(condition):
@@ -75,6 +75,7 @@ def build(destination):
         files.update({name: (stage/name).read_bytes() for name in BINARIES})
         files[wheel.name] = wheel.read_bytes()
         check(files[BINARIES[0]].startswith(b'MZ') and files[BINARIES[1]][32769:32774] == b'CD001')
+        check(files[BINARIES[2]].startswith(b'MZ'))
         files['manifest.json'] = manifest(files)
         with ZipFile(destination, 'x', compression=ZIP_DEFLATED) as out:
             for name, data in sorted(files.items()):
