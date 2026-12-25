@@ -216,14 +216,27 @@ class Workstation:
             require(dpi(old), 'dpi_restore_failed')
 
     def desktop_shutdown(self, vm, *, execute):
+        return self._running_menu(vm, execute, 'desktop_shutdown')
+
+    def desktop_link(self, vm, action, *, execute):
+        require(action in ('link_up', 'link_down'), 'invalid_link_action')
+        return self._running_menu(vm, execute, action)
+
+    def _running_menu(self, vm, execute, action):
         from .desktop import Desktop
+        from . import link
+        networking = action != 'desktop_shutdown'
+        original = link.configuration(vm) if networking else None
         require(os.name == 'nt' and vm.pipe is not None, 'desktop_unavailable')
         log = checked_path(str(vm.vmx.with_name('vmware.log')))
         def guard():
             self.policy.current()
             raw = self.vmrun('list')
             require(parse_list(raw, vm.vmx) and len(raw.splitlines()) == 2, 'dedicated_guest_required')
-            require(recent_tools(log, 0) == 'handshake_seen', 'needs_tools_evidence')
+            if networking:
+                require(link.configuration(vm) == original, 'network_config_changed')
+            else:
+                require(recent_tools(log, 0) == 'handshake_seen', 'needs_tools_evidence')
             panel.verify_config(vm)
         guard()
         # Verify a dedicated VMX-owned endpoint without sending any serial frame.
@@ -234,7 +247,9 @@ class Workstation:
             try:
                 desktop = Desktop(self.policy.binary('vmware'), vm.vmx.stem, guard)
                 try:
-                    if execute:
+                    if networking:
+                        link.change(desktop, action, execute)
+                    elif execute:
                         desktop.shutdown()
                     else:
                         desktop.entry()
@@ -260,6 +275,8 @@ class Workstation:
             return self.vmrun('start', path, 'gui', timeout=45)
         if action in ('shutdown', 'suspend'):
             return self.vmrun('stop' if action == 'shutdown' else 'suspend', path, 'soft', timeout=50)
+        if action in ('link_up', 'link_down'):
+            return self.desktop_link(vm, action, execute=True)
         if action == 'desktop_start':
             return self.desktop_start(vm, execute=True)
         if action == 'desktop_shutdown':

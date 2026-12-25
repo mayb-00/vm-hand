@@ -154,7 +154,7 @@ class Desktop:
         self.post(hwnd, 0x100, key, scan)
         time.sleep(.45)
 
-    def open_power(self):
+    def open_vm(self):
         bar, point = self.entry()
         self.guard()
         require((bar, point) == self.entry(), 'menu_moved')
@@ -164,6 +164,10 @@ class Desktop:
         (m, top), = self.menus(1).items()
         require([self.label(m, i) for i in (0, 1, 7)] == ['Power', 'Removable Devices', 'Snapshot']
                 and not self.selected(m), 'unexpected_menu')
+        return m, top
+
+    def open_power(self):
+        m, top = self.open_vm()
         self.move(top, 0x28, 0x1500001)
         require(self.menus(1) == {m: top} and self.selected(m) == [0] and self.label(m, 0) == 'Power', 'power_menu')
         self.move(top, 0x27, 0x14d0001)

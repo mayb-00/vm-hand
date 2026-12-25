@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.9.8 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 0.9.9 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 一次配置
 
@@ -86,6 +86,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 ```
 
 - `start` 只接受关机状态。检查至少 120 秒可用内存，每个样本都要达到该机门槛，默认 8192 MiB。建议客户端超时至少 300 秒。
+- `link_down` 和 `link_up` 单独授权，分别断开、连接唯一的 NAT 虚拟网卡。仅在专用空闲实验环境使用，先核对恢复权限。`plan` 会打开并收起 Workstation 菜单，不切换连接；`apply` 仅在方向匹配时操作并重新打开菜单核对反向命令。当前只支持已验证的英文三设备菜单布局。不修改宿主网络或启动连接设置，不证明互联网可达。
 - `desktop_start` 单独授权，仅用于已打开且处于前台的目标 Workstation 英文窗口；检查冷关机、独占环境、120 秒内存窗口及“Start Up Guest”菜单身份，不会自动作为另一启动方式的失败重试。
 - `shutdown`、`suspend` 只接受运行中、Tools 报告可用的实例，限定 `soft`。挂起后当前版本不自动恢复。
 - `checkpoint` 只接受关机状态，快照名固定为 `vmhand-<request_id>`，核对完整名称集合净增一项。不会删除或回滚任何快照。

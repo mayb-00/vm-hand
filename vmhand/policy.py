@@ -8,7 +8,7 @@ import tomllib
 
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
-ACTIONS = ('start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'tools_trial', 'tools_window')
+ACTIONS = ('start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'tools_trial', 'tools_window', 'link_up', 'link_down')
 
 
 class Denied(Exception):
@@ -113,7 +113,7 @@ def load(path):
         if pipe is not None:
             require(isinstance(pipe, str) and re.fullmatch('[0-9a-f]{32}', pipe) and 'vmx' in hashes)
             require(all(t.pipe != pipe for t in targets.values()))
-        require(not {'cancel_sysprep', 'file_trial', 'desktop_shutdown', 'desktop_start'}.intersection(acts) or pipe is not None)
+        require(not {'cancel_sysprep', 'file_trial', 'desktop_shutdown', 'desktop_start', 'link_up', 'link_down'}.intersection(acts) or pipe is not None)
         broker = None
         require(('broker' in spec) == bool({'tools_trial', 'tools_window'}.intersection(acts)))
         require('tools_window' not in acts or pipe is not None)

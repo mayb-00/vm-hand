@@ -9,7 +9,8 @@ from .policy import ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
 GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified',
-         'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified'}
+         'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified',
+         'link_up': 'adapter_connected', 'link_down': 'adapter_disconnected'}
 BOOT = ('start', 'desktop_start', 'resume')
 PRE = {'start': 'off', 'desktop_start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
 POST = {'start': 'running', 'desktop_start': 'running', 'resume': 'running', 'shutdown': 'off', 'desktop_shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
@@ -22,7 +23,7 @@ def readiness(action, status, target):
         return 'operator_review_required'
     if status['power'] != PRE[action]:
         return 'wrong_power_state'
-    if action in ('desktop_shutdown', 'desktop_start'):
+    if action in ('desktop_shutdown', 'desktop_start', 'link_up', 'link_down'):
         return 'check_interactive_desktop'
     if action in ('tools_trial', 'tools_window'):
         return 'operator_ticket_required' if target.broker and target.broker.ticket else 'local_confirmation_required'
@@ -219,6 +220,8 @@ class Engine:
             self.backend.desktop_shutdown(target, execute=False)
         if action == 'file_trial':
             self.backend.file_trial(target, execute=False)
+        if action in ('link_up', 'link_down'):
+            self.backend.desktop_link(target, action, execute=False)
         if action in ('tools_trial', 'tools_window'):
             from .broker import review
             review(self.backend, target, action)
