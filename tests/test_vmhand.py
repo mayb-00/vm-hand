@@ -250,6 +250,18 @@ class Operations(TestCase):
         self.assertEqual(advice['reason'], 'do_not_repeat')
         self.assertEqual(advice['receipt']['stage'], 'unconfirmed')
 
+    def test_sample_requires_pinned_source_outside_protected_roots(self):
+        cfg = self.path.read_text(encoding='utf8').replace('[hashes]', '[hashes]\nvmx = "'+'d'*64+'"')
+        cfg = cfg.split('actions =')[0] + 'pipe = "'+'b'*32+'"\nactions = ["file_sample"]\n'
+        for folder in (self.policy.state, self.policy.root, self.policy.target('lab').vmx.parent):
+            sample = folder/'VMHAND-SAMPLE.bin'
+            sample.write_bytes(b'data')
+            spec = f'[vm.lab.sample]\npath = "{sample.as_posix()}"\nsha256 = "{digest(sample)}"\n'
+            for text in (cfg, cfg+spec, cfg.replace('file_sample','file_trial')+spec):
+                self.path.write_text(text,encoding='utf8')
+                with self.assertRaises(Denied):
+                    load(self.path)
+
     def test_reconcile_is_local_and_never_dispatches(self):
         self.assertTrue(self.apply()['ok'])
         keys = ['testcase01']

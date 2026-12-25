@@ -167,14 +167,18 @@ class Workstation:
                 return panel.cancel(link)
             return panel.inspect(link)
 
-    def file_trial(self, vm, *, execute, token=None):
+    def file_trial(self, vm, *, execute, token=None, sample=False):
         from . import jobs, results
+        payload = jobs.read_sample(vm) if sample else None
+        self.policy.current()
         require(vm.pipe is not None, 'panel_disabled')
         raw = self.vmrun('list')
         require(parse_list(raw, vm.vmx) and len(raw.splitlines()) == 2, 'dedicated_guest_required')
         with panel.connect(self.policy, vm) as link:
             if execute:
-                jobs.trial(link, self.policy.current, record=results.TrialRecord(self.policy, vm, token))
+                record = results.TrialRecord(self.policy, vm, token, sample=sample)
+                jobs.trial(link, self.policy.current, len(payload) if sample else jobs.SIZE,
+                           record=record, payload=payload)
             else:
                 jobs.available(link)
 
@@ -285,8 +289,8 @@ class Workstation:
             return self.vmrun('snapshot', path, 'vmhand-' + token, timeout=90)
         if action == 'cancel_sysprep':
             return self.guest_panel(vm, cancel=True)
-        if action == 'file_trial':
-            return self.file_trial(vm, execute=True, token=token)
+        if action in ('file_trial', 'file_sample'):
+            return self.file_trial(vm, execute=True, token=token, sample=action == 'file_sample')
         if action in BROKER_ACTIONS:
             from .broker import run as run_trial
             return run_trial(self, vm, action, token)

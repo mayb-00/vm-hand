@@ -9,6 +9,7 @@ from .policy import ACTIONS, BROKER_ACTIONS, TOKEN, Denied, checked_path, requir
 from .workstation import Workstation, available_mib, recent_tools
 
 GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified',
+         'file_sample': 'registered_sample_verified',
          'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified',
          'tools_transfer': 'tools_file_roundtrip_verified', 'tools_form': 'private_form_verified',
          'link_up': 'adapter_connected', 'link_down': 'adapter_disconnected'}
@@ -172,9 +173,9 @@ class Engine:
         self.policy.current()
         target = self.policy.target(vm)
         prior = self.receipt(vm, request_id)
-        require(prior['action'] == 'file_trial' and prior['stage'] in ('dispatched', 'unconfirmed', 'verified'),
+        require(prior['action'] in ('file_trial', 'file_sample') and prior['stage'] in ('dispatched', 'unconfirmed', 'verified'),
                 'no_job_result')
-        record = TrialRecord(self.policy, target, request_id)
+        record = TrialRecord(self.policy, target, request_id, sample=prior['action'] == 'file_sample')
         record.proof()
         if cross_check:
             require(record.output.exists(), 'local_result_required')
@@ -224,8 +225,8 @@ class Engine:
             self.backend.desktop_start(target, execute=False)
         if action == 'desktop_shutdown':
             self.backend.desktop_shutdown(target, execute=False)
-        if action == 'file_trial':
-            self.backend.file_trial(target, execute=False)
+        if action in ('file_trial', 'file_sample'):
+            self.backend.file_trial(target, execute=False, sample=action == 'file_sample')
         if action in ('link_up', 'link_down'):
             self.backend.desktop_link(target, action, execute=False)
         if action in BROKER_ACTIONS:

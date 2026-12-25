@@ -137,6 +137,57 @@ actions = ["file_trial"]
                 self.assertEqual(engine.call('job_result', **read)['source'], 'guest')
                 self.assertEqual(engine.call('plan',vm='lab',action='file_trial')['reason'], 'job_session_required')
 
+    def test_registered_sample_roundtrip_and_post_revocation_readback(self):
+        from unittest.mock import patch
+        from vmhand.engine import Engine
+        from vmhand.policy import load
+        with self.link() as link, tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for folder in ('state', 'vm', 'product', 'input'):
+                (root/folder).mkdir()
+            vmx = root/'vm/demo.vmx'
+            vmx.touch()
+            data = bytes(range(256))*255 + b'last'
+            sample = root/'input/VMHAND-SAMPLE.bin'
+            sample.write_bytes(data)
+            cfg = root/'settings.toml'
+            base = f'''state = "{root.as_posix()}/state"
+workstation = "{root.as_posix()}/product"
+[hashes]
+vmx = "{'b'*64}"
+vmrun = "{'c'*64}"
+vmware = "{'d'*64}"
+[vm.lab]
+vmx = "{vmx.as_posix()}"
+pipe = "{'a'*32}"
+'''
+            grant = f'''actions = ["file_sample"]
+[vm.lab.sample]
+path = "{sample.as_posix()}"
+sha256 = "{hashlib.sha256(data).hexdigest()}"
+'''
+            cfg.write_text(base+grant, encoding='utf8')
+            engine = Engine(load(cfg))
+            listing = f'Total running VMs: 1\n{vmx.as_posix()}\n'.encode()
+            args = dict(vm='lab',request_id='samplecase01')
+            with patch.object(engine.backend, 'status', return_value={'power':'running'}), \
+                    patch.object(engine.backend, 'vmrun', return_value=listing), \
+                    patch('vmhand.panel.connect', side_effect=lambda *args: contextlib.nullcontext(link)) as connect:
+                sample.write_bytes(b'other')
+                self.assertEqual(engine.call('plan',vm='lab',action='file_sample')['reason'],'sample_changed')
+                connect.assert_not_called()
+                sample.write_bytes(data)
+                self.assertEqual(engine.call('apply',action='file_sample',**args)['stage'],'verified')
+                result = engine.call('job_result',cross_check=True,**args)
+                self.assertEqual((result['source'], result['bytes_verified']), ('both',len(data)))
+                self.assertEqual((root/'state/lab.samplecase01.result').read_bytes(),data)
+                self.assertNotIn(sample.name,str(result))
+                cfg.write_text(base,encoding='utf8')
+                sample.unlink()
+                reader = Engine(load(cfg))
+                self.assertEqual(reader.call('job_result',**args)['bytes_verified'],len(data))
+                self.assertEqual(reader.call('plan',vm='lab',action='file_sample')['reason'],'not_allowed')
+
     def test_revoke_before_run(self):
         seen = []
         with self.link() as link:

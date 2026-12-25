@@ -9,7 +9,7 @@ import tomllib
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
 BROKER_ACTIONS = ('tools_trial', 'tools_window', 'tools_transfer', 'tools_form')
-ACTIONS = ('start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', *BROKER_ACTIONS, 'link_up', 'link_down')
+ACTIONS = ('start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down')
 
 
 class Denied(Exception):
@@ -56,6 +56,7 @@ class Target:
     gui_start: bool
     pipe: str | None = None
     broker: Broker | None = None
+    sample: tuple[Path, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -101,7 +102,7 @@ def load(path):
     for name, spec in raw['vm'].items():
         require(NAME.fullmatch(name) and isinstance(spec, dict))
         require(not re.fullmatch('con|prn|aux|nul|com[0-9]|lpt[0-9]', name))
-        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start', 'pipe', 'broker'})
+        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start', 'pipe', 'broker', 'sample'})
         vmx = checked_path(spec['vmx'])
         require(vmx.suffix.lower() == '.vmx' and vmx.parent != state and not state.is_relative_to(vmx.parent))
         require(all(not os.path.samefile(vmx, t.vmx) and vmx.parent != t.vmx.parent for t in targets.values()))
@@ -114,7 +115,7 @@ def load(path):
         if pipe is not None:
             require(isinstance(pipe, str) and re.fullmatch('[0-9a-f]{32}', pipe) and 'vmx' in hashes)
             require(all(t.pipe != pipe for t in targets.values()))
-        require(not {'cancel_sysprep', 'file_trial', 'desktop_shutdown', 'desktop_start', 'link_up', 'link_down'}.intersection(acts) or pipe is not None)
+        require(not {'cancel_sysprep', 'file_trial', 'file_sample', 'desktop_shutdown', 'desktop_start', 'link_up', 'link_down'}.intersection(acts) or pipe is not None)
         broker = None
         require(('broker' in spec) == bool(set(BROKER_ACTIONS).intersection(acts)))
         require('tools_window' not in acts or pipe is not None)
@@ -131,5 +132,21 @@ def load(path):
                         for d in (root, vmx.parent, state, helper.parent)))
             require(not helper.is_relative_to(vmx.parent) and not helper.is_relative_to(state))
             broker = Broker(helper, vault, b['helper_hash'], b['vix_hash'], b['baseline'], b.get('ticket', False))
-        targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe, broker)
+        sample = None
+        require(('sample' in spec) == ('file_sample' in acts))
+        if 'sample' in spec:
+            item = spec['sample']
+            require(isinstance(item, dict) and set(item) == {'path', 'sha256'} and
+                    isinstance(item['sha256'], str) and re.fullmatch('[a-f0-9]{64}', item['sha256']))
+            source = checked_path(item['path'])
+            require(source.name == 'VMHAND-SAMPLE.bin' and source.stat().st_nlink == 1)
+            sample = source, item['sha256']
+        targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe, broker, sample)
+    excluded = [root, state, *(target.vmx.parent for target in targets.values())]
+    for target in targets.values():
+        if target.broker:
+            excluded.extend((target.broker.vault, target.broker.helper.parent))
+    for target in targets.values():
+        if target.sample:
+            require(not any(target.sample[0].is_relative_to(directory) for directory in excluded))
     return Policy(root, hashes, state, targets, path, identity)
