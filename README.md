@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.8.1 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 0.8.2 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 一次配置
 
@@ -60,7 +60,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `plan` | `vm, action` | 读当前条件，确认动作是否允许，不保留执行权 |
 | `receipt` | `vm, request_id` | 查之前的动作及阶段，断连后先用这个 |
 | `restore_review` | `vm, anchor, safety` | 只核对两个已验证的关机快照请求编号及其父子关系 |
-| `job_result` | `vm, request_id` | 配置串口时可用；只复核先前的文件试验结果，不重跑、不解除暂停 |
+| `job_result` | `vm, request_id, cross_check?` | 配置串口时可用；可要求同时核验本地与来宾的结果，不重跑、不解除暂停 |
 | `apply` | `vm, action, request_id` | 只在策略允许至少一种动作时注册；每个请求最多派发一次 |
 | `guest_panel` | `vm` | 可选的来宾内 Sysprep 窗口核验，不截屏，不回传窗口文字 |
 
@@ -88,7 +88,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 ## 验证范围
 
-使用官方 MCP 客户端进行独立进程协议测试，合成后端覆盖并发、故障、策略撤销和快照集合变化。Windows Workstation 26H2 已进行本机只读探查和一次真实来宾交互。使用串口和官方 MCP 客户端在已获许可的英文 Windows 11 审核桌面取消 Sysprep 后，独立进程回读窗口缺席，三轮断开重连后仍一致。没有使用截图、键鼠模拟或传递密码。这不是任意 GUI 或跨登录自动控制的证明。另有一次 S1 挂起恢复及正常关机，随后用本包独立的 MCP 客户端连续完成三轮冷启动、Tools 连接观察、串口服务端核验和正常关机。六项请求全部独立查回执，关机后检查无磁盘锁。不是长时间稳定性、真实文件作业或快照回滚的证明。CI 不需要 VMware，不启动真实来宾。
+使用官方 MCP 客户端进行独立进程协议测试，合成后端覆盖并发、故障、策略撤销和快照集合变化。Windows Workstation 26H2 已进行本机只读探查和一次真实来宾交互。使用串口和官方 MCP 客户端在已获许可的英文 Windows 11 审核桌面取消 Sysprep 后，独立进程回读窗口缺席，三轮断开重连后仍一致。没有使用截图、键鼠模拟或传递密码。这不是任意 GUI 或跨登录自动控制的证明。另有一次 S1 挂起恢复及正常关机，随后用本包独立的 MCP 客户端连续完成三轮冷启动、Tools 连接观察、串口服务端核验和正常关机。六项请求全部独立查回执，关机后检查无磁盘锁。随后在完成初始化的真实来宾中验证了一次 4096 字节合成文件往返，并在断开后独立重连核验原结果。这些记录不是长时间稳定性、任意文件传输或快照回滚的证明。CI 不需要 VMware，不启动真实来宾。
 
 ```powershell
 .\.venv\Scripts\python.exe -I -m unittest discover -s tests -v

@@ -139,8 +139,9 @@ class Engine:
         require(status['power'] == 'running', 'wrong_power_state')
         return self.backend.guest_panel(target)
 
-    def job_result(self, vm, request_id):
+    def job_result(self, vm, request_id, *, cross_check=False):
         from .results import TrialRecord
+        require(type(cross_check) is bool, 'invalid_input')
         self.policy.current()
         target = self.policy.target(vm)
         prior = self.receipt(vm, request_id)
@@ -148,7 +149,17 @@ class Engine:
                 'no_job_result')
         record = TrialRecord(self.policy, target, request_id)
         record.proof()
-        if record.output.exists():
+        if cross_check:
+            require(record.output.exists(), 'local_result_required')
+            proof = record.proof()
+            local = record.local()
+            require(self.inspect(vm)['power'] == 'running', 'guest_result_unavailable')
+            remote = self.backend.job_result(target, record)
+            require(record.local() == local and record.proof() == proof and remote.get('verified') is True and
+                    remote.get('source') == 'guest' and remote.get('bytes_verified') == local['bytes_verified'],
+                    'result_mismatch')
+            result = dict(local, source='both')
+        elif record.output.exists():
             result = record.local()
         else:
             require(self.inspect(vm)['power'] == 'running', 'guest_result_unavailable')

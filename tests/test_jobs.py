@@ -120,10 +120,20 @@ actions = ["file_trial"]
                 read = dict(vm='lab', request_id='trialcase01')
                 result = Engine(load(cfg)).call('job_result', **read)
                 self.assertEqual((result['source'], result['bytes_verified']), ('local', 4096))
+                fresh = Engine(load(cfg), engine.backend)
+                both = fresh.call('job_result', cross_check=True, **read)
+                self.assertTrue(both['ok'], both.get('reason'))
+                self.assertEqual((both['source'], both['bytes_verified']), ('both', 4096))
+                with patch.object(engine.backend, 'status', return_value={'power':'off'}):
+                    self.assertEqual(engine.call('job_result', cross_check=True, **read)['reason'], 'guest_result_unavailable')
+                with patch.object(engine.backend, 'job_result', return_value={'source':'guest','verified':True,'bytes_verified':5}):
+                    self.assertEqual(engine.call('job_result', cross_check=True, **read)['reason'], 'result_mismatch')
                 out = root/'state'/'lab.trialcase01.result'
                 out.write_bytes(b'changed')
                 self.assertEqual(engine.call('job_result', **read)['reason'], 'result_mismatch')
+                self.assertEqual(engine.call('job_result', cross_check=True, **read)['reason'], 'result_mismatch')
                 out.unlink()
+                self.assertEqual(engine.call('job_result', cross_check=True, **read)['reason'], 'local_result_required')
                 self.assertEqual(engine.call('job_result', **read)['source'], 'guest')
                 self.assertEqual(engine.call('plan',vm='lab',action='file_trial')['reason'], 'job_session_required')
 

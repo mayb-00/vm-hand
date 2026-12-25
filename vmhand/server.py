@@ -59,9 +59,9 @@ def server(engine):
 
     if any(t.pipe for t in engine.policy.targets.values()):
         @app.tool(annotations=read)
-        async def job_result(vm: str, request_id: str) -> dict[str, Any]:
-            """Verify a prior file trial locally or query its guest result. Does not replay or clear a hold."""
-            return await to_thread(engine.call, 'job_result', vm=vm, request_id=request_id)
+        async def job_result(vm: str, request_id: str, cross_check: bool = False) -> dict[str, Any]:
+            """Verify a prior trial. Set cross_check to require both local and live guest copies. Never reruns."""
+            return await to_thread(engine.call, 'job_result', vm=vm, request_id=request_id, cross_check=cross_check)
 
         @app.tool(annotations=read)
         async def guest_panel(vm: str) -> dict[str, Any]:

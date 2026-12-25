@@ -17,6 +17,8 @@ def main():
         cmd = commands.add_parser(name)
         for field in fields:
             cmd.add_argument(field)
+        if name == 'job_result':
+            cmd.add_argument('--cross-check', action='store_true')
         if name == 'guide':
             cmd.add_argument('--request-id')
         if name == 'wait':
