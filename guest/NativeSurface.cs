@@ -126,6 +126,26 @@ namespace VmHand.Sdk {
             } while (clock.ElapsedMilliseconds<timeoutMs);
             throw new TimeoutException();
         }
+#if SURFACE_UIA
+        [DllImport("user32.dll")] static extern bool SetThreadDesktop(IntPtr desktop);
+        // The caller must already have selected this exact window using WaitWindow.
+        public string DescribeAutomation() {
+            Guard();var window=root;string rows=null;
+            IntPtr desk=GetThreadDesktop(GetCurrentThreadId());Check(desk!=Zero);
+            Thread worker=new Thread(delegate() {
+                try {
+                    Check(SetThreadDesktop(desk));
+                    rows=UiaProjection.Describe(window,pid);
+                }
+                catch (Exception) { rows=null; }
+            });
+            worker.IsBackground=true;
+            worker.SetApartmentState(ApartmentState.MTA);
+            worker.Start();
+            if (!worker.Join(5000)) throw new TimeoutException("UIA provider timeout");
+            Guard();Check(window==root && rows!=null);return rows;
+        }
+#endif
         // Keep identity and native metadata private, including for drift checks.
         struct ControlNode {
             public IntPtr handle;

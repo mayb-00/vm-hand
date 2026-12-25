@@ -1,0 +1,133 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Automation;
+
+namespace VmHand.Sdk {
+    internal static class UiaProjection {
+        const int MaxNodes=128, MaxDepth=12;
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out int owner);
+        [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent,IntPtr window);
+
+        static void Check(bool valid) {
+            if (!valid) throw new InvalidOperationException("UIA projection not confirmed");
+        }
+        static void Owned(IntPtr window,int pid) {
+            int owner;
+            Check(window!=IntPtr.Zero && pid>0 && GetWindowThreadProcessId(window,out owner)!=0 && owner==pid);
+        }
+
+        // Keep the traversal independent of live UIA for synthetic tests.
+        internal abstract class Node {
+            internal abstract int ProcessId { get; }
+            internal abstract int[] Identity { get; }
+            internal abstract bool Password { get; }
+            internal abstract int TypeId { get; }
+            internal abstract bool Enabled { get; }
+            internal abstract bool InvokeAvailable { get; }
+            internal abstract bool ValueAvailable { get; }
+            internal abstract bool ToggleAvailable { get; }
+            internal abstract bool SelectionAvailable { get; }
+            internal abstract Node First();
+            internal abstract Node Next();
+        }
+
+        sealed class Control : Node {
+            readonly AutomationElement element;
+            readonly IntPtr root;
+            readonly int pid;
+            internal Control(AutomationElement element,IntPtr root,int pid,bool top) {
+                this.element=element;this.root=root;this.pid=pid;
+                Check(element!=null && ProcessId==pid);
+                // Virtual control-view children need not have their own HWND.
+                // Root HWND, per-element PID and both ancestry samples remain mandatory.
+                int handle=top ? Read<int>(AutomationElement.NativeWindowHandleProperty) : element.Current.NativeWindowHandle;
+                if (top) Check(handle!=0 && handle==unchecked((int)root.ToInt64()));
+                else if (handle!=0) {
+                    var window=new IntPtr(handle);
+                    Owned(window,pid);Check(IsChild(root,window));
+                }
+                // The root is pinned by HWND. Descendants are already filtered by ControlViewWalker.
+            }
+            T Read<T>(AutomationProperty property) {
+                // Do not turn unsupported or missing properties into default values.
+                object value=element.GetCurrentPropertyValue(property,true);
+                Check(value is T);return (T)value;
+            }
+            internal override int ProcessId { get { return Read<int>(AutomationElement.ProcessIdProperty); } }
+            internal override int[] Identity { get { return element.GetRuntimeId(); } }
+            internal override bool Password { get {
+                object flag=element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty,true);
+                if (flag is bool) return (bool)flag;
+                Check(flag==AutomationElement.NotSupported);
+                // Some Win32 containers omit IsPassword. Keep only known non-input roles;
+                // never publish an ambiguous edit, custom element, or value provider.
+                int type=TypeId;
+                return ValueAvailable || !(type==ControlType.Window.Id || type==ControlType.Pane.Id ||
+                    type==ControlType.Group.Id || type==ControlType.Button.Id || type==ControlType.CheckBox.Id ||
+                    type==ControlType.RadioButton.Id || type==ControlType.Text.Id || type==ControlType.TitleBar.Id);
+            } }
+            internal override int TypeId { get { return Read<ControlType>(AutomationElement.ControlTypeProperty).Id; } }
+            internal override bool Enabled { get { return Read<bool>(AutomationElement.IsEnabledProperty); } }
+            bool Supports(AutomationPattern pattern) {
+                object instance;
+                return element.TryGetCurrentPattern(pattern,out instance) && instance!=null;
+            }
+            internal override bool InvokeAvailable { get { return Supports(InvokePattern.Pattern); } }
+            internal override bool ValueAvailable { get { return Supports(ValuePattern.Pattern); } }
+            internal override bool ToggleAvailable { get { return Supports(TogglePattern.Pattern); } }
+            internal override bool SelectionAvailable { get { return Supports(SelectionPattern.Pattern); } }
+            Node Wrap(AutomationElement child) { return child==null ? null : new Control(child,root,pid,false); }
+            internal override Node First() { return Wrap(TreeWalker.ControlViewWalker.GetFirstChild(element)); }
+            internal override Node Next() { return Wrap(TreeWalker.ControlViewWalker.GetNextSibling(element)); }
+        }
+
+        sealed class Sample {
+            readonly HashSet<string> seen=new HashSet<string>();
+            internal readonly List<string> identities=new List<string>();
+            internal readonly StringBuilder rows=new StringBuilder();
+            int count;
+            static int Bit(bool flag) { return flag ? 1 : 0; }
+            internal void Visit(Node node,int pid,int parent,int depth) {
+                Check(node!=null && depth<=MaxDepth && identities.Count<MaxNodes && node.ProcessId==pid);
+                int[] id=node.Identity;
+                Check(id!=null && id.Length>0 && id.Length<=64);
+                string key=String.Join(",",Array.ConvertAll(id,n=>n.ToString(CultureInfo.InvariantCulture)));
+                Check(seen.Add(key));
+                bool password=node.Password;
+                identities.Add(parent.ToString(CultureInfo.InvariantCulture)+(password ? "p" : ":")+key);
+                if (password) { Check(depth!=0);return; }
+                int index=count++, type=node.TypeId;
+                Check(type>=50000 && type<=50040);
+                // Preorder, zero-based; root parent -1. No provider strings in the wire format.
+                rows.AppendFormat(CultureInfo.InvariantCulture,"{0} {1} {2} {3} {4} {5} {6} {7}\n",
+                    index,parent,type,Bit(node.Enabled),Bit(node.InvokeAvailable),Bit(node.ValueAvailable),
+                    Bit(node.ToggleAvailable),Bit(node.SelectionAvailable));
+                for (Node child=node.First();child!=null;child=child.Next()) Visit(child,pid,index,depth+1);
+            }
+        }
+
+        internal static string Stable(Func<Node> open,int pid) {
+            Check(pid>0);
+            var a=new Sample();a.Visit(open(),pid,-1,0);
+            var b=new Sample();b.Visit(open(),pid,-1,0);
+            Check(a.identities.Count==b.identities.Count && a.rows.Equals(b.rows));
+            for (int i=0;i<a.identities.Count;i++) Check(a.identities[i]==b.identities[i]);
+            return a.rows.ToString();
+        }
+        internal static string Describe(IntPtr root,int pid) {
+            try {
+                string rows=Stable(delegate {
+                    Owned(root,pid);
+                    return new Control(AutomationElement.FromHandle(root),root,pid,true);
+                },pid);
+                Owned(root,pid);return rows;
+            } catch (Exception) {
+                // Provider exceptions can contain private UI text.
+                throw new InvalidOperationException("UIA projection not confirmed");
+            }
+        }
+    }
+}

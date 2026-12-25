@@ -51,6 +51,11 @@ internal static class SurfaceCheck {
                 Reject(delegate { window.DescribeControls(); });
                 window.WaitWindow("SurfaceDemo","Case converter",5000);
                 try {
+#if SURFACE_UIA
+                    string tree=window.DescribeAutomation();
+                    if (!tree.StartsWith("0 -1 ",StringComparison.Ordinal) || tree.Split('\n').Length<5 ||
+                        tree.Contains("Ready") || tree.Contains("Convert")) return 7;
+#endif
                     string description=window.DescribeControls();
                     CheckDescription(description);
                     if (description!=window.DescribeControls()) return 6;

@@ -100,6 +100,10 @@ expect	104	ORCHID 42
 
 `choose` 的第三列是零起始索引。每次 `expect` 等待最多一秒，末行必须是 `expect`；正常关闭并核验退出后返回末次实读标签加 LF，UTF-8 无 BOM。宿主仍需独立预测结果摘要，审核整个包，再按 `workspace-stage` 和 `launch.py` 流程执行。不能把当前屏幕、密码框、许可、安全提示或任意软件交给配置盲操作。不是脚本解释器，不解析变量、路径表达式或命令。新程序必须先确认控件语义与退出行为，失败保留现场，不回退键鼠。
 
+### 可选的 Windows UI Automation 结构探查
+
+`guest/surface.ps1 -Output <新目录> -Automation` 将 `UiaProjection.cs` 编入审核示例。仅在 `NativeSurface.WaitWindow` 已锁定自启进程及窗口后才可调用 `DescribeAutomation()`。独立 MTA 线程绑定同一私有桌面，仅遍历这个根的 ControlView，最多 128 个节点、深度 12，连续两次比对运行时身份和结构。5 秒未完成则放弃本次结果，不强杀提供程序，不交互重试。每行返回从零开始的索引、父索引（根为 -1）、ControlType 数值、可用标记及 Invoke、Value、Toggle、Selection 四种模式可用标记。省略密码子树和无法判断的输入项，不输出标题、文本、账号、句柄和运行时 ID。模式标记不是授权，不调用写入方法。不同提供程序可能不支持非交互站，不把失败当作空窗口。
+
 ### 非视觉操作单独的 Win32 应用
 
 `guest/NativeSurface.cs` 是供已审查项目编译使用的来宾端 C# 接口。它只启动同一受审查目录中的单个指定 EXE，固定其 SHA-256 和进程句柄，要求同一非交互窗口站和独立桌面，不接管既有窗口。`WaitWindow` 核验唯一顶层窗口类和标题；`ControlIds` 列出指定原生类的直接子控件 ID，不返回窗口标题或字段值。`FillEmpty` 仅支持空的非密码、非只读 Edit；`Select` 要求未选中的自动复选框；`Choose(id, expectedIndex, label)` 只处理关闭状态的标准非自绘下拉列表，要求从零开始的索引与 Windows 不区分大小写的完整字符串唯一匹配，重复、已选中或位置变化均拒绝。选择后发送一次选择变化通知并复核；`Invoke` 要求精确 ID、按钮样式和文字；`ReadLabel` / `WaitLabel` 只读指定文本型 Static。`CloseAndVerify` 请求正常关闭并核对退出码；`Dispose` 不强杀。重复 ID、窗口替换、模态遮挡、禁用、控件身份或状态不符时拒绝。只用于操作者已审核的无破坏性语义；不要把许可、删除、密码、安全提示或未保存内容的处理交给此接口。它不是通用 UIA 浏览器。

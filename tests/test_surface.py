@@ -22,3 +22,6 @@ class SurfaceTest(unittest.TestCase):
                 fixture = Path(tmp)/'fixture'
                 subprocess.run([*cmd, str(fixture), '-Fixture'], check=True, timeout=40)
                 self.assertEqual((fixture/'report.bin').read_bytes(), b'ORCHID 42\n')
+                uia = Path(tmp)/'uia'
+                subprocess.run([*cmd,str(uia),'-Fixture','-Automation'], check=True, timeout=40)
+                self.assertEqual((uia/'report.bin').read_bytes(), b'ORCHID 42\n')
