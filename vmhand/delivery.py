@@ -4,7 +4,7 @@ import json
 import os
 
 from . import workspace
-from .experiment import STEPS, equal, read
+from .experiment import INTERACTIVE, STEPS, equal, read
 from .policy import Denied, require
 
 
@@ -47,7 +47,8 @@ def report(engine, vm, key):
     require(status['status']=='verified' and status['expected_output_matched'],'experiment_not_verified')
     target = engine.policy.target(vm)
     inputs, archive = workspace.verify(engine.policy,target,key,returned=True)
-    ids = [key+suffix for _,suffix in STEPS]
+    steps = INTERACTIVE if status.get('execution')=='interactive' else STEPS
+    ids = [key+suffix for _,suffix in steps]
     audit = engine.reconcile(vm,ids)
     require(audit['verified']==len(ids),'experiment_not_verified')
     finish = recovery(engine,vm,key,status['report_sha256'])

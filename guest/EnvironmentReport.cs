@@ -18,7 +18,7 @@ static class EnvironmentReport {
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] internal string ServicePack;
     }
     [DllImport("ntdll.dll")] static extern int RtlGetVersion(ref VersionInfo version);
-    static int Main(string[] args) {
+    internal static int Main(string[] args) {
         if (args.Length!=0 || !Environment.Is64BitProcess) return 2;
         using (var id = WindowsIdentity.GetCurrent()) {
             if (id.IsSystem || id.IsAnonymous || new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator)) return 3;
@@ -31,7 +31,11 @@ static class EnvironmentReport {
         bool link = NetworkInterface.GetIsNetworkAvailable();
         using (var file = new FileStream("report.bin", FileMode.CreateNew, FileAccess.Write, FileShare.None))
         using (var writer = new BinaryWriter(file)) {
+#if SOFTWARE_SURVEY
+            writer.Write(new byte[]{86,72,69,51}); // VHE3
+#else
             writer.Write(new byte[]{86,72,69,50}); // VHE2
+#endif
             writer.Write(os.Build);
             writer.Write(Environment.ProcessorCount);
             writer.Write(checked((uint)(memory.Total >> 20)));
@@ -39,6 +43,9 @@ static class EnvironmentReport {
             writer.Write(checked((uint)(disk.TotalSize >> 20)));
             writer.Write(checked((uint)(disk.AvailableFreeSpace >> 20)));
             writer.Write(link ? 1 : 0);
+#if SOFTWARE_SURVEY
+            writer.Write(SoftwareSurvey.Sample());
+#endif
             writer.Flush(); file.Flush(true);
         }
         return 0;

@@ -12,7 +12,33 @@ internal static class SurfaceCheck {
         try { command(); } catch (InvalidOperationException) { return; }
         throw new Exception("Unexpected acceptance");
     }
-    static int Main() {
+    static void CheckDescription(string description) {
+        string[] lines=description.Split('\n');
+        if (lines.Length>129 || lines[lines.Length-1]!="") throw new Exception("Invalid control count");
+        int required=0;
+        for (int i=0;i<lines.Length-1;i++) {
+            string[] fields=lines[i].Split(' ');
+            if (!System.Text.RegularExpressions.Regex.IsMatch(lines[i],
+                @"\A[0-9]+ [0-9]+ -?[0-9]+ (button|checkbox|radio|group|label|static|edit|combo|list|tree|listview|tabs|other) [01] [01]\z") ||
+                int.Parse(fields[0])!=i+1 || int.Parse(fields[1])>i || fields[2]=="105")
+                throw new Exception("Unexpected control row");
+            bool duplicate=false;
+            for (int j=0;j<lines.Length-1;j++) if (i!=j) {
+                string[] other=lines[j].Split(' ');
+                if (fields[1]==other[1] && fields[2]==other[2]) duplicate=true;
+            }
+            if (duplicate!=(fields[5]=="1")) throw new Exception("Incorrect duplicate flag");
+            switch (lines[i].Substring(fields[0].Length+1)) {
+                case "0 101 edit 1 0": required|=1;break;
+                case "0 102 checkbox 1 0": required|=2;break;
+                case "0 103 button 1 0": required|=4;break;
+                case "0 104 label 1 0": required|=8;break;
+                case "0 109 combo 1 0": required|=16;break;
+            }
+        }
+        if (required!=31) throw new Exception("Missing demo controls");
+    }
+    internal static int Main() {
 #if SURFACE_FIXTURE
         var station=CreateDesktop("VMHand_"+Guid.NewGuid().ToString("N"),IntPtr.Zero,IntPtr.Zero,0,0x1ff,IntPtr.Zero);
         if (station==IntPtr.Zero || !SetThreadDesktop(station)) return 2;
@@ -22,8 +48,12 @@ internal static class SurfaceCheck {
             Reject(delegate { using (new NativeSurface("SurfaceDemo.exe",new string('0',64))) { } });
             Reject(delegate { using (new NativeSurface("../SurfaceDemo.exe",sha)) { } });
             using (var window=new NativeSurface("SurfaceDemo.exe",sha)) {
+                Reject(delegate { window.DescribeControls(); });
                 window.WaitWindow("SurfaceDemo","Case converter",5000);
                 try {
+                    string description=window.DescribeControls();
+                    CheckDescription(description);
+                    if (description!=window.DescribeControls()) return 6;
                     if (window.ReadLabel(104)!="Ready" || window.ControlIds("Edit").Length!=1) return 3;
                     Reject(delegate { window.FillEmpty(105,"private"); });
                     Reject(delegate { window.Invoke(106,"Convert"); });
@@ -42,8 +72,10 @@ internal static class SurfaceCheck {
                     Reject(delegate { window.Select(102,"Uppercase"); });
                     window.Invoke(103,"Convert");
                     window.WaitLabel(104,"ORCHID 42",2000);
+                    CheckDescription(window.DescribeControls());
                 } finally { window.CloseAndVerify(); }
                 Reject(delegate { window.ReadLabel(104); });
+                Reject(delegate { window.DescribeControls(); });
             }
             using (var output=new FileStream("report.bin",FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
                 byte[] data=Encoding.ASCII.GetBytes("ORCHID 42\n");output.Write(data,0,data.Length);output.Flush(true);

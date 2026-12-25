@@ -1,6 +1,6 @@
 """Trusted operator input only. VM paths and executables never come from tool calls."""
 from dataclasses import dataclass
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 import os
 from pathlib import Path
 import re
@@ -91,8 +91,11 @@ class Policy:
 def load(path):
     path = checked_path(str(path))
     require(path.stat().st_size <= 65536)
-    identity = digest(path)
-    raw = tomllib.loads(path.read_text(encoding='utf-8-sig'))
+    with path.open('rb') as stream:
+        data = stream.read(65537)
+    require(len(data) <= 65536)
+    identity = sha256(data).hexdigest()
+    raw = tomllib.loads(data.decode('utf-8-sig'))
     require(identity == digest(path), 'policy_changed')
     return _validated(path, identity, raw)
 

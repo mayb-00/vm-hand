@@ -11,7 +11,7 @@ import runpy
 import time
 
 from vmhand import queue, workspace, environment
-from vmhand.experiment import STEPS as EXPERIMENT
+from vmhand.experiment import INTERACTIVE, STEPS as EXPERIMENT
 from vmhand.engine import Engine, append
 from vmhand.policy import BROKER_ACTIONS, Denied, TOKEN, checked_path, digest, load, require
 from vmhand.setup import verify_publisher
@@ -52,12 +52,14 @@ def log_identity(path):
 
 
 class Cycle:
-    def __init__(self, engine, vm, key, *, experiment=False, expected=None):
+    def __init__(self, engine, vm, key, *, experiment=False, expected=None, interactive=False):
         require(isinstance(key, str) and TOKEN.fullmatch(key) and len(key) <= 43, 'invalid_cycle_id')
         self.engine, self.vm = engine, vm
         self.target = engine.policy.target(vm)
         self.key, self.experiment, self.expected = key, experiment, expected
-        steps = EXPERIMENT if experiment else STEPS
+        require(not interactive or (experiment and len(key)<=40), 'interactive_scope')
+        self.interactive = interactive
+        steps = INTERACTIVE if interactive else EXPERIMENT if experiment else STEPS
         self.ids = [key + suffix for _, suffix in steps]
         self.actions = [action for action, _ in steps]
         self.record = engine.paths(vm, key)[0].with_suffix('.cycle')
@@ -95,7 +97,7 @@ class Cycle:
             workspace.check_entry(source)
             _, marker, _ = workspace.paths(e.policy, target, self.key)
             require(not any(os.path.lexists(path) for path in (marker.with_suffix('.project'),
-                    e.paths(vm, self.key+'-run')[0], *workspace.report_paths(e.policy, target, self.key))), 'not_fresh')
+                    e.paths(vm, self.key+('-batch' if self.interactive else '-run'))[0], *workspace.report_paths(e.policy, target, self.key))), 'not_fresh')
             plan.update(files=meta['files'], archive_bytes=meta['archive_bytes'], sha256=target.broker.workspace_hash,
                         expected_report=self.expected)
         e.plan(vm, self.actions[0])
@@ -121,7 +123,7 @@ class Cycle:
         raise Denied('no_fresh_handshake')
 
     def verify_output(self):
-        report = self.engine.job_result(self.vm, self.key+'-batch')
+        report = self.engine.job_result(self.vm, self.key+('-run' if self.interactive else '-batch'))
         require(report['verified'] and report['exit_code'] == 0, 'unexpected_report')
         if self.expected == environment.CONTRACT:
             environment.verified(self.engine,self.vm,self.key,report)
@@ -210,10 +212,16 @@ class Cycle:
                 if not index:
                     self.wait_ready(previous, started)
                 if action == 'tools_session':
-                    require(receipt['session']['console'] == 'no_user', 'console_not_idle')
+                    if self.interactive:
+                        require(receipt['session']['console']=='unlocked','console_not_unlocked')
+                    else:
+                        require(receipt['session']['console'] == 'no_user', 'console_not_idle')
+                if action == 'tools_inventory' and self.interactive:
+                    facts = receipt['inventory']
+                    require(facts['explorer'] > 0 and facts['logon_ui'] == 0, 'shell_not_ready')
                 if action == 'workspace_pull':
                     require(e.job_result(vm, key)['verified'], 'input_not_collected')
-                if action == 'workspace_batch':
+                if action in workspace.PROGRAMS:
                     try:
                         report = self.verify_output()
                     except Denied as exc:
@@ -241,6 +249,7 @@ def main():
     parser.add_argument('cycle_id')
     parser.add_argument('--run-idle-lab', action='store_true')
     parser.add_argument('--experiment', action='store_true')
+    parser.add_argument('--interactive', action='store_true')
     parser.add_argument('--await-request', action='store_true')
     parser.add_argument('--reviewed-sha256')
     validation = parser.add_mutually_exclusive_group()
@@ -251,7 +260,8 @@ def main():
     try:
         require(os.name == 'nt', 'windows_required')
         cycle = Cycle(Engine(load(args.config)), args.vm, args.cycle_id, experiment=args.experiment,
-                      expected=environment.CONTRACT if args.windows_environment else args.expected_report_sha256)
+                      expected=environment.CONTRACT if args.windows_environment else args.expected_report_sha256,
+                      interactive=args.interactive)
         require(not args.await_request or (args.run_idle_lab and args.experiment), 'cycle_scope')
         if args.run_idle_lab:
             issuer = runpy.run_path(str(Path(__file__).with_name('issue.py')))['issue']

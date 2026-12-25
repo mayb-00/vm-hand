@@ -53,6 +53,11 @@ def server(engine):
         return engine.call('receipt', vm=vm, request_id=request_id)
 
     @app.tool(annotations=read)
+    async def diagnose(vm: str, experiment_id: str) -> dict[str, Any]:
+        """Explain local experiment evidence without querying the VM, retrying or releasing a hold."""
+        return await to_thread(engine.call, 'diagnose', vm=vm, experiment_id=experiment_id)
+
+    @app.tool(annotations=read)
     async def experiment_report(vm: str, experiment_id: str) -> dict[str, Any]:
         """Rebuild the verified experiment summary, evidence IDs, and separate cold recovery status offline."""
         return await to_thread(engine.call, 'experiment_report', vm=vm, experiment_id=experiment_id)

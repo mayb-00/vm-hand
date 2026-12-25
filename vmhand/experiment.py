@@ -11,6 +11,11 @@ STEPS = (('desktop_start', '-boot'), ('tools_session', '-before'), ('tools_inven
          ('tools_session', '-after'), ('workspace_clear', '-clear'), ('desktop_shutdown', '-off'))
 
 
+# Explicitly selected before boot. Never fall back from one execution mode to the other.
+INTERACTIVE = STEPS[:3] + (('tools_trial', '-desktop'), STEPS[3], STEPS[4],
+                            ('workspace_run', '-run')) + STEPS[6:]
+
+
 def equal(actual, expected):
     require(json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True), 'experiment_mismatch')
 
@@ -33,19 +38,23 @@ def inspect(engine, vm, key):
         rows = [json.loads(line, object_pairs_hook=unique_fields) for line in raw.decode('ascii').splitlines()]
     except (ValueError, RecursionError):
         raise Denied('invalid_experiment') from None
-    require(1 <= len(rows) <= 12 and all(isinstance(row, dict) for row in rows), 'invalid_experiment')
-    ids = [key + suffix for _, suffix in STEPS]
+    require(1 <= len(rows) <= 13 and all(isinstance(row, dict) for row in rows), 'invalid_experiment')
+    interactive = rows[0].get('actions') == [a for a,_ in INTERACTIVE]
+    steps = INTERACTIVE if interactive else STEPS
+    ids = [key + suffix for _, suffix in steps]
     meta, sha = workspace.verify(engine.policy, target, key)
     expected = rows[0].get('expected_report')
     measured = expected == environment.CONTRACT
     require(measured or (isinstance(expected, str) and re.fullmatch('[0-9a-f]{64}', expected)), 'invalid_experiment')
-    equal(rows.pop(0), dict(stage='reserved', vm=vm, actions=[a for a, _ in STEPS], request_ids=ids,
+    equal(rows.pop(0), dict(stage='reserved', vm=vm, actions=[a for a, _ in steps], request_ids=ids,
                             dispatched=False, files=meta['files'], archive_bytes=meta['archive_bytes'],
                             sha256=sha, expected_report=expected))
     result = dict(vm=vm, experiment_id=key, status='incomplete', verified_steps=0, total_steps=len(ids),
                   dispatched=False, current_power='not_tested', expected_output_matched=False,
                   stop_requested=os.path.lexists(path.with_suffix('.stop')))
-    for (action, suffix), request in zip(STEPS, ids):
+    if interactive:
+        result.update(execution='interactive', input_desktop_verified=False)
+    for (action, suffix), request in zip(steps, ids):
         if not rows or rows[0].get('stage') == 'review':
             if rows:
                 equal(rows, [dict(stage='review', request_id=request)])
@@ -61,15 +70,22 @@ def inspect(engine, vm, key):
         if action == 'tools_session':
             state = original['session']['console']
             result['console_' + suffix[1:]] = state
-            if state != 'no_user':
+            if state != ('unlocked' if interactive else 'no_user'):
                 require(not rows, 'experiment_mismatch')
-                result.update(status='review', reason='console_not_idle', next_receipt=request)
+                reason = 'console_not_unlocked' if interactive else 'console_not_idle'
+                result.update(status='review', reason=reason, next_receipt=request)
                 break
         elif action == 'tools_inventory':
             result['inventory'] = original['inventory']
+            if interactive and (not original['inventory']['explorer'] or original['inventory']['logon_ui']):
+                require(not rows, 'experiment_mismatch')
+                result.update(status='review', reason='shell_not_ready', next_receipt=request)
+                break
+        elif action == 'tools_trial':
+            result['input_desktop_verified'] = True
         elif action == 'workspace_pull':
             workspace.verify(engine.policy, target, key, returned=True)
-        elif action == 'workspace_batch':
+        elif action in workspace.PROGRAMS:
             if not rows:
                 result['next_receipt'] = request
                 break

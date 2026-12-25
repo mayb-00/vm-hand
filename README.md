@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0.dev17 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0.dev18 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 从源码构建 Windows 操作包
 
@@ -86,6 +86,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `run_experiment` | `vm, experiment_id` | 仅在邀请策略中提供，向已在等待的操作者发出一次启动请求 |
 | `wait_experiment` | `vm, experiment_id, seconds?` | 等待原邀请结束或停止，超时返回已有证据，不重新派发 |
 | `stop_experiment` | `vm, experiment_id` | 仅在邀请策略中提供，请求合作停止，不强制结束进程 |
+| `diagnose` | `vm, experiment_id` | 仅查原证据，区分停止、未确认、会话、结果不符和控制器中断，不自动重试 |
 | `experiment_report` | `vm, experiment_id` | 复核完整实验与冷恢复的独立证据，返回脱敏摘要 |
 | `collect_results` | `vm, experiment_id` | 验证多产物并按槽位返回字节数和摘要，不返回内容 |
 | `job_result` | `vm, request_id, cross_check?` | 离线验证工作包和报告；串口文件作业可额外交叉核对来宾结果，不重跑、不解除暂停 |

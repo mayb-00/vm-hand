@@ -5,6 +5,12 @@ import tempfile
 import unittest
 
 
+FIRST = 'window\tApp.exe\t'+'a'*64+'\tApp\tTitle\n'
+LAST = 'expect\t104\tDone\n'
+CAPTURE = 'capture\t104\t已完成\n'
+ACTIONS = 'choose\t109\t1\tPlain\nfill\t101\tinput\nselect\t102\tCheck\ninvoke\t103\tRun\n'
+
+
 @unittest.skipUnless(os.name=='nt','Windows .NET Framework guest compiler')
 class PlanTests(unittest.TestCase):
     def test_build_and_preflight_without_application(self):
@@ -22,12 +28,18 @@ class Check {
     static int Main(string[] paths) {
         var file = Assembly.LoadFile(paths[0]);
         var method = file.GetType("SurfacePlan").GetMethod("Parse",BindingFlags.NonPublic | BindingFlags.Static);
-        for(int i=1;i<paths.Length;i++) {
+        int valid = Int32.Parse(paths[1]);
+        for(int i=2;i<paths.Length;i++) {
+            bool accepted = true;
             try {
                 method.Invoke(null,new object[]{paths[i]});
-                if (i>2) return i;
             } catch(TargetInvocationException e) {
-                if(i<=2 || !(e.InnerException is InvalidDataException)) return 1;
+                if (!(e.InnerException is InvalidDataException)) throw;
+                accepted = false;
+            }
+            if (accepted != (i-2 < valid)) {
+                Console.Error.WriteLine("Unexpected acceptance={0}: {1}",accepted,paths[i]);
+                return 1;
             }
         }
         return 0;
@@ -36,16 +48,69 @@ class Check {
         checker = folder/'check.exe'
         csc = Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
         subprocess.run([csc,'/nologo','/platform:x64','/out:'+str(checker),source],check=True,timeout=30)
-        first = 'window\tApp.exe\t'+'a'*64+'\tApp\tTitle\n'
-        last = 'expect\t104\tDone\n'
-        valid = first+'choose\t109\t1\tPlain\nfill\t101\tinput\nselect\t102\tCheck\ninvoke\t103\tRun\n'+last
-        cases = [valid,valid.replace('\n','\r\n'),first,first+last.rstrip(),first+last*24,first+'invoke\t101\tRun\n',
-                 first+'exec\t1\tNot supported\n'+last,first+last.replace('104','0104'),first+last.replace('104','65536'),
-                 valid.replace('109\t1','109\t64'),valid.replace('Plain','X\tY'),valid.replace('Plain','X\x00Y'),
-                 valid.replace('Title','T'*257),valid.replace('a'*64,'Z'*64)]
+        valid = FIRST+ACTIONS+LAST
+        accepted = [valid,valid.replace('\n','\r\n'),FIRST+LAST,FIRST+CAPTURE*9+LAST,
+                    FIRST+LAST+CAPTURE+ACTIONS+LAST]
+        rejected = [FIRST,FIRST+LAST.rstrip(),FIRST+ACTIONS*6+LAST,FIRST+ACTIONS,
+                    FIRST+'exec\t1\tNot supported\n'+LAST,FIRST+LAST.replace('104','0104'),
+                    FIRST+LAST.replace('104','65536'),valid.replace('109\t1','109\t64'),
+                    valid.replace('109\t1','109\t01'),valid.replace('Plain','X\tY'),
+                    valid.replace('Plain','X\x00Y'),valid.replace('Title','T'*257),
+                    valid.replace('a'*64,'A'*64),FIRST+LAST+CAPTURE,FIRST+CAPTURE*10+LAST,
+                    FIRST+LAST*11,FIRST+ACTIONS+'capture\t101\tLabel\n'+LAST,
+                    FIRST+'capture\t0\tBad\n'+LAST,FIRST+'capture\t1\tBad\textra\n'+LAST,
+                    FIRST+'capture\t1\t\n'+LAST,FIRST.replace('\n','\r\n')+LAST,
+                    '\ufeff'+valid,valid.encode().replace(b'Plain',b'\xff')]
+        rejected.extend(valid.replace('Plain',value) for value in
+                        ['  ','e\u0301','X\u2028Y','X\u2029Y','X\u200bY','X\U000e0001Y'])
+        rejected.extend(valid.replace('App.exe',name) for name in
+                        ['../App.exe',r'..\App.exe',r'C:\App.exe','C:App.exe','App:other.exe',
+                         'App.com','App.exe.','App.exe ','.exe','NUL.exe','com1.x.exe','EXPERIMENT.EXE'])
         paths=[]
-        for n,case in enumerate(cases):
+        for n,case in enumerate(accepted+rejected):
             path = folder/f'{n}.tsv'
-            path.write_bytes(case.encode('utf8'))
+            path.write_bytes(case if isinstance(case,bytes) else case.encode('utf8'))
             paths.append(path)
-        subprocess.run([checker,folder/'runner/Experiment.exe',*paths],check=True,timeout=10)
+        subprocess.run([checker,folder/'runner/Experiment.exe',str(len(accepted)),*paths],check=True,timeout=10)
+
+    def test_report_and_preflight_with_fake_surface(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        stub = folder/'Fake.cs'
+        stub.write_text('''using System;
+using System.IO;
+namespace VmHand.Sdk {
+    sealed class NativeSurface : IDisposable {
+        string label;
+        public NativeSurface(string exe,string hash) { File.WriteAllText("launched",exe); }
+        public void WaitWindow(string name,string title,int ms) {}
+        public void FillEmpty(int id,string text) {}
+        public void Choose(int id,int index,string text) {}
+        public void Select(int id,string text) {}
+        public void Invoke(int id,string text) {}
+        public void WaitLabel(int id,string text,int ms) { label=text; }
+        public string ReadLabel(int id) { return id==105 ? "changed" : label; }
+        public void CloseAndVerify() {}
+        public void Dispose() {}
+    }
+}''',encoding='ascii')
+        runner = folder/'Plan.exe'
+        source = Path(__file__).resolve().parents[1]/'guest/SurfacePlan.cs'
+        csc = Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+        subprocess.run([csc,'/nologo','/out:'+str(runner),source,stub],check=True,timeout=30)
+        for n,(rows,launched,expected) in enumerate([
+                (ACTIONS+CAPTURE,False,None),
+                (ACTIONS+'capture\t105\tReady\n'+LAST,True,None),
+                ('expect\t104\tReady\n'+LAST,True,'Done\n'),
+                (CAPTURE+'expect\t104\tReady\ncapture\t104\tCafé\n'+LAST,True,'已完成\nCafé\nDone\n')]):
+            with self.subTest(rows=rows):
+                work = folder/str(n)
+                work.mkdir()
+                (work/'surface.tsv').write_bytes((FIRST+rows).encode('utf8'))
+                proc = subprocess.run([runner],cwd=work,timeout=10)
+                self.assertEqual((work/'launched').exists(),launched)
+                self.assertEqual(proc.returncode,7 if expected is None else 0)
+                report = work/'report.bin'
+                if expected is None:
+                    self.assertFalse(report.exists())
+                else:
+                    self.assertEqual(report.read_bytes(),expected.encode('utf8'))

@@ -126,6 +126,72 @@ namespace VmHand.Sdk {
             } while (clock.ElapsedMilliseconds<timeoutMs);
             throw new TimeoutException();
         }
+        // Keep identity and native metadata private, including for drift checks.
+        struct ControlNode {
+            public IntPtr handle;
+            public int parent,id,style;
+            public string cls,role;
+            public bool enabled;
+        }
+        static string Role(string cls,int style) {
+            switch (cls.ToUpperInvariant()) {
+                case "BUTTON":
+                    switch (style&15) {
+                        case 2: case 3: case 5: case 6: return "checkbox";
+                        case 4: case 9: return "radio";
+                        case 7: return "group";
+                        default: return "button";
+                    }
+                case "STATIC": return (style&31)<=2 ? "label" : "static";
+                case "EDIT": return "edit";
+                case "COMBOBOX": return "combo";
+                case "LISTBOX": return "list";
+                case "SYSTREEVIEW32": return "tree";
+                case "SYSLISTVIEW32": return "listview";
+                case "SYSTABCONTROL32": return "tabs";
+                default: return "other";
+            }
+        }
+        void ScanChildren(IntPtr parent,int index,int depth,bool enabled,List<ControlNode> rows,HashSet<IntPtr> seen) {
+            // GW_CHILD / GW_HWNDNEXT: pre-order in sibling Z order. Bound even hidden siblings.
+            for (var h=GetWindow(parent,5);h!=Zero;h=GetWindow(h,2)) {
+                Check(seen.Add(h) && seen.Count<=128 && Owned(h) && GetParent(h)==parent);
+                int style=GetWindowLong(h,-16);
+                Check((style&0x40000000)!=0); // WS_CHILD
+                if ((style&0x10000000)==0) continue;
+                Check(depth<=8);
+                string cls=Class(h),role=Role(cls,style);
+                // Omit the whole password subtree. Also check dynamically masked standard edits.
+                if ((style&32)!=0 && cls.IndexOf("edit",StringComparison.OrdinalIgnoreCase)>=0) continue;
+                if (role=="edit" && Send(h,0xd2,0,Zero)!=Zero) continue;
+                var node=new ControlNode { handle=h,parent=index,id=GetDlgCtrlID(h),style=style,
+                    cls=cls,role=role,enabled=enabled && IsWindowEnabled(h) };
+                Check(Owned(h) && GetParent(h)==parent && GetWindowLong(h,-16)==style);
+                rows.Add(node);
+                ScanChildren(h,rows.Count,depth+1,node.enabled,rows,seen);
+            }
+        }
+        List<ControlNode> SampleControls() {
+            var rows=new List<ControlNode>();
+            ScanChildren(root,0,1,true,rows,new HashSet<IntPtr>());
+            Guard();return rows;
+        }
+        // LF-terminated ASCII: index parent id role enabled duplicate. Root=0, flags=0/1.
+        // Duplicate means another reported sibling has this ID, regardless of role or state.
+        public string DescribeControls() {
+            Guard();var rows=SampleControls();var again=SampleControls();
+            Check(rows.Count==again.Count);
+            var result=new StringBuilder();
+            for (int i=0;i<rows.Count;i++) {
+                var node=rows[i];Check(node.Equals(again[i]));
+                bool duplicate=rows.Exists(delegate(ControlNode other) {
+                    return other.handle!=node.handle && other.parent==node.parent && other.id==node.id;
+                });
+                result.AppendFormat(System.Globalization.CultureInfo.InvariantCulture,"{0} {1} {2} {3} {4} {5}\n",
+                    i+1,node.parent,node.id,node.role,node.enabled ? 1 : 0,duplicate ? 1 : 0);
+            }
+            return result.ToString();
+        }
         // No labels, values or window titles are returned by discovery.
         public int[] ControlIds(string cls) {
             Check(cls=="Static" || cls=="Button" || cls=="Edit" || cls=="ComboBox");Guard();var ids=new List<int>();

@@ -46,6 +46,14 @@ vix_hash="{'b'*64}"
         with self.assertRaisesRegex(Denied,'profile_changed'):
             policy.current()
 
+    def test_interactive_scope_has_no_batch(self):
+        policy = scoped(self.config,self.profile,'lab','project01',self.approved,interactive=True)
+        actions = policy.target('lab').actions
+        self.assertIn('tools_trial',actions)
+        self.assertIn('workspace_run',actions)
+        self.assertNotIn('workspace_batch',actions)
+        self.assertFalse(load(self.config).target('lab').actions)
+
     def test_wrong_archive_id_or_additional_grants_denied(self):
         for key, digest in [('project02',self.approved), ('project01','a'*64)]:
             with self.assertRaises(Denied):

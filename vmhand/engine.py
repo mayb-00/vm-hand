@@ -110,7 +110,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'wait_experiment', 'experiment_status', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'diagnose', 'wait_experiment', 'experiment_status', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -127,6 +127,10 @@ class Engine:
             return {'ok': False, 'reason': 'invalid_input'}
         except Exception:
             return {'ok': False, 'reason': 'local_error'}
+
+    def diagnose(self, vm, experiment_id):
+        from .diagnostics import diagnose
+        return diagnose(self, vm, experiment_id)
 
     def experiment_report(self, vm, experiment_id):
         from .delivery import report

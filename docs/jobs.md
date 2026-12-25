@@ -96,6 +96,8 @@ invoke	103	Convert
 expect	104	ORCHID 42
 ```
 
+`capture` 与 `expect` 一样核验指定静态控件，但还把核验后的标签按出现顺序作为单独一行写入报告，末次 `expect` 仍写一行。无 `capture` 时保持原格式。窗口等待与标签等待预算之和最多 15 秒，动作前校验所有行。`NativeSurface.DescribeControls()` 对已经核验的目标窗口做两次结构采样，按顺序返回索引、父索引、控件 ID、角色、可用和同级重复标记；只含结构，不返回文本和句柄，忽略受支持的密码字段。最多 8 层、128 个节点，变化时拒绝。不能用发现的 ID 作为操作授权。
+
 `choose` 的第三列是零起始索引。每次 `expect` 等待最多一秒，末行必须是 `expect`；正常关闭并核验退出后返回末次实读标签加 LF，UTF-8 无 BOM。宿主仍需独立预测结果摘要，审核整个包，再按 `workspace-stage` 和 `launch.py` 流程执行。不能把当前屏幕、密码框、许可、安全提示或任意软件交给配置盲操作。不是脚本解释器，不解析变量、路径表达式或命令。新程序必须先确认控件语义与退出行为，失败保留现场，不回退键鼠。
 
 ### 非视觉操作单独的 Win32 应用
@@ -104,9 +106,17 @@ expect	104	ORCHID 42
 
 `powershell -NoProfile -File guest/surface.ps1 -Output <全新目录>` 只编译一个完整示例工作包。审查 `SurfaceDemo.cs` 和 `SurfaceCheck.cs`，使用 `workspace-stage` 打包后走上面的冷启动实验。示例在另一个进程输入 `Orchid 42`，启用大写并执行，回读后正常关闭，报告固定为 ASCII `ORCHID 42` 加一个 LF。`-Fixture` 是独立的非管理员本地自测构建，在临时非输入桌面上测试相同控件及反例，不能作为来宾交付包。
 
+### 已配置原生控制台登录时的交互式冷启动
+
+在 `launch.py` 或 `cycle.py --experiment` 中显式添加 `--interactive`。十步路径由操作者在启动前选择，未提供该参数仍按无人登录的九步路径运行。冷启动后要求 WTS 报告控制台已解锁，来宾端核对本机域和用户名与 Tools 探针账户相符，不输出账户名。还要求 Explorer 存在、LogonUI 缺席，然后使用单独凭单执行一次要求交互环境、普通令牌和 Default 输入桌面的 `tools_trial`。只有通过后才上传，使用 `workspace_run` 而非私有窗口站，结束后再核对控制台。使用本版重新构建的受审查帮助程序；旧版本的 WTS 记录没有同账户证明。不能据此推断历史记录已经通过新版检查。
+
+启动动作不是登录机制；本功能依赖 Windows 或厂商已配置的正常登录。未登录、锁屏、身份不符、桌面尚未就绪都停止，不切换到批处理，不自动输入密码或强制关机；查看原编号 `diagnose` 和 `experiment_status`。不得用主机上的个人桌面验证。交互程序必须适配真实桌面，要求私有站的 `NativeSurface` 不是这一模式的入口。
+
 ### 动态环境测量
 
 将 `guest/EnvironmentReport.cs` 用 .NET Framework 64 位编译器编译为独立 `Experiment.exe`，只登记这个经过审核的工作包。对这项测量，在 `operator/cycle.py --experiment` 中显式用 `--windows-environment` **替代** `--expected-report-sha256`。工作包 SHA-256 仍须审核。该选项使用独立的 `windows-environment-v1` 合同，`expected_output_matched` 表示 32 字节 VHE2 结构、范围和实际回收摘要通过，**不是**事先知道可用内存、磁盘或网络。不适用于其他任务。`experiment_status` 返回来宾报告的 NT 构建、进程位数、可见逻辑处理器、物理内存和系统卷容量及可用量、网络接口可用标志；不包含账号、盘符、地址或适配器名称。不测试互联网，不证明发行版本、激活或实际连通性。来宾自报不能作为可信硬件证明。
+
+另可将 `guest/SoftwareSurvey.cs` 与该报告一起用 `/define:SOFTWARE_SURVEY` 编译，返回 52 字节 VHE3。增加的 `software_counts` 是机器级卸载登记（按 64/32 位视图分别统计有显示名的条目）、自动启动 Win32 服务登记与两视图 Run 值计数。没有名称、命令行或地址。不是唯一安装软件数、当前运行状态或安装归因。读取失败不伪造零。独立 Python SDK `vmhand.installation.assess` 核对单一已批准 MSI 的退出码、进程状态、前后登记、版本和二进制验证标志；不运行安装器、不许可重启。
 
 若固定摘要不匹配，`experiment_status` 从原作业再次核验后返回 `review / unexpected_report`，保留报告与来宾现场，不能自动清理或重新派发。邀请已结束但没有完成记录时返回 `review`，而不是继续等待。
 

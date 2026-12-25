@@ -105,6 +105,48 @@ class ExperimentReview(TestCase):
             with self.assertRaises(Denied):
                 environment.decode(data)
 
+    def test_software_measurements_are_bounded_and_versioned(self):
+        from vmhand.environment import decode
+        import struct
+        head=b'VHE3'+struct.pack('<7I',26300,2,4010,2460,80000,30000,1)
+        good=head+b'VHS1'+struct.pack('<4I',4,3,23,5)
+        self.assertEqual(decode(good)['software_counts']['auto_win32_services'],23)
+        for bad in (head,good+b'x',good[:-1],good.replace(b'VHS1',b'VHS2'),good[:-4]+bytes([255])*4):
+            with self.assertRaises(Denied):
+                decode(bad)
+
+    def test_interactive_evidence_requires_trial_and_matching_unlocked_states(self):
+        from vmhand.experiment import INTERACTIVE
+        header = dict(self.rows[0],actions=[a for a,_ in INTERACTIVE],
+                      request_ids=['project01'+s for _,s in INTERACTIVE])
+        rows=[header]
+        records={}
+        for action,suffix in INTERACTIVE:
+            request='project01'+suffix
+            row=dict(action=action,request_id=request,vm='lab',scope='bound',held=False,stage='verified')
+            if action=='tools_session':
+                row['session']=dict(console='unlocked',tools_token='admin_enabled')
+            if action=='tools_inventory':
+                row['inventory']=dict(explorer=1,logon_ui=0)
+            records[request]=row
+            rows.append(row)
+            if action=='workspace_run':
+                report=dict(row,report_sha256='b'*64,report_bytes=14,exit_code=0)
+                rows.append(dict(stage='output_verified',report=report))
+                self.e.job_result.return_value=report
+        rows.append(dict(stage='complete'))
+        self.e.receipt.side_effect=lambda vm,key: records[key]
+        result=self.review(rows)
+        self.assertEqual(result['verified_steps'],10)
+        self.assertTrue(result['input_desktop_verified'])
+        with self.assertRaises(Denied):
+            self.review(rows[:4]+rows[5:])
+        for state in ('no_user','locked','unknown'):
+            rows[2]['session']['console']=state
+            self.assertEqual(self.review(rows[:3])['reason'],'console_not_unlocked')
+            with self.assertRaises(Denied):
+                self.review(rows)
+
     def test_reject_drift_and_extra_data(self):
         for i, replacement in ((0, dict(files=True)), (0, dict(expected_report='c'*64)),
                                (1, dict(scope='legacy')), (2, dict(private='secret')), (7, dict(report={})),

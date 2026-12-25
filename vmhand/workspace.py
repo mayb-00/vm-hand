@@ -101,8 +101,9 @@ def stage(engine, alias, key, folder):
             sequence.insert(2, 'workspace_run')
     result = dict(**summary, sha256=hashlib.sha256(data).hexdigest(), requests=[request(key, s) for s in sequence])
     if 'workspace_run' in sequence:
-        from .experiment import STEPS as cold_steps
+        from .experiment import INTERACTIVE, STEPS as cold_steps
         result['cold_requests'] = [key+suffix for _,suffix in cold_steps]
+        result['interactive_requests'] = [key+suffix for _,suffix in INTERACTIVE]
     return result
 
 

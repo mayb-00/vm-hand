@@ -1,5 +1,6 @@
 """Run an approved invitation without ever writing a dispatch-capable policy to disk."""
 import argparse
+import hashlib
 from dataclasses import dataclass
 import json
 import os
@@ -10,7 +11,7 @@ import tomllib
 
 from vmhand import environment, workspace
 from vmhand.engine import Engine
-from vmhand.experiment import STEPS
+from vmhand.experiment import INTERACTIVE, STEPS
 from vmhand.policy import Policy, Denied, _validated, checked_path, load, digest, require
 
 
@@ -24,7 +25,7 @@ class Scoped(Policy):
         require(digest(checked_path(str(self.profile))) == self.profile_hash, 'profile_changed')
 
 
-def scoped(config, profile, vm, key, approved):
+def scoped(config, profile, vm, key, approved, *, interactive=False):
     public = load(config)
     target = public.target(vm)
     require(len(public.targets)==1 and not target.actions and target.experiment == key and
@@ -32,13 +33,17 @@ def scoped(config, profile, vm, key, approved):
     require(isinstance(approved,str) and re.fullmatch('[a-f0-9]{64}',approved), 'explicit_approval_required')
     profile = checked_path(str(profile))
     require(profile.stat().st_size <= 4096 and profile != public.source, 'invalid_profile')
-    fingerprint = digest(profile)
-    params = tomllib.loads(profile.read_text(encoding='utf-8-sig'))
+    with profile.open('rb') as stream:
+        raw_profile = stream.read(4097)
+    require(len(raw_profile)<=4096,'invalid_profile')
+    fingerprint = hashlib.sha256(raw_profile).hexdigest()
+    params = tomllib.loads(raw_profile.decode('utf-8-sig'))
     require(set(params)=={'vm','helper','helper_hash','vault','baseline','vix_hash'} and params.pop('vm')==vm,
             'invalid_profile')
     # Build the private target only from the already parsed public target. No second TOML
     # read and no copying of grants or unrelated targets. Reuse all normal policy validation.
-    actions = list(dict.fromkeys(action for action, _ in STEPS))
+    steps = INTERACTIVE if interactive else STEPS
+    actions = list(dict.fromkeys(action for action, _ in steps))
     spec = dict(vmx=str(target.vmx), min_free_mib=target.min_free_mib, gui_start=target.gui_start,
                 pipe=target.pipe, actions=actions, broker=dict(params, ticket=True, workspace=key,
                                                              workspace_hash=approved))
@@ -57,6 +62,7 @@ def main():
     cli.add_argument('--profile', required=True, type=Path)
     cli.add_argument('--reviewed-sha256', required=True)
     cli.add_argument('--offer-once', action='store_true')
+    cli.add_argument('--interactive', action='store_true')
     output = cli.add_mutually_exclusive_group(required=True)
     output.add_argument('--windows-environment', action='store_true')
     output.add_argument('--expected-report-sha256')
@@ -70,10 +76,11 @@ def main():
             expected = environment.CONTRACT
         else:
             require(re.fullmatch('[a-f0-9]{64}',expected), 'invalid_report_digest')
-        engine = Engine(scoped(args.config,args.profile,args.vm,args.experiment_id,args.reviewed_sha256))
+        engine = Engine(scoped(args.config,args.profile,args.vm,args.experiment_id,args.reviewed_sha256,
+                               interactive=args.interactive))
         here = Path(__file__).resolve().parent
         cycle = runpy.run_path(str(here/'cycle.py'))['Cycle'](engine,args.vm,args.experiment_id,
-                                                              experiment=True,expected=expected)
+                                                              experiment=True,expected=expected,interactive=args.interactive)
         if args.offer_once:
             issue = runpy.run_path(str(here/'issue.py'))['issue']
             result = cycle.offer(issue, args.reviewed_sha256)

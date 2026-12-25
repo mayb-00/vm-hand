@@ -49,8 +49,11 @@ class Cold(Workstation):
         self.target = policy.target(vm)
         self.profile = checked_path(str(profile))
         require(self.profile.stat().st_size <= 4096, 'profile_size')
-        self.fingerprint = digest(self.profile)
-        cfg = tomllib.loads(self.profile.read_text(encoding='utf8'))
+        with self.profile.open('rb') as stream:
+            data = stream.read(4097)
+        require(len(data) <= 4096, 'profile_size')
+        self.fingerprint = hashlib.sha256(data).hexdigest()
+        cfg = tomllib.loads(data.decode('utf8'))
         require(set(cfg) == {'vm', 'baseline', 'helper', 'helper_hash', 'vault', 'vix_hash'} and cfg['vm'] == vm)
         self.node = cfg['baseline']
         self.app = checked_path(cfg['helper'])

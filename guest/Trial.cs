@@ -44,6 +44,7 @@ namespace VmHand {
                     Registry.GetValue(bios,"SystemManufacturer","") as string!="VMware, Inc." ||
                     !((Registry.GetValue(bios,"SystemProductName","") as string)??"").StartsWith("VMware",StringComparison.OrdinalIgnoreCase)) return 80;
                 using (var me=WindowsIdentity.GetCurrent()) {
+                    // Launch the probe as the enrolled account; never accept an account name from the caller.
                     if (session) return ConsoleState.Observe(me);
                     if (diagnose) return Batch.Launch(me,null,null,true);
                     if (testChild) return Batch.Child(me,null,null,args[1],true);

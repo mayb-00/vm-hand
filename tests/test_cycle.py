@@ -48,12 +48,12 @@ class CycleTest(TestCase):
             return dict(ok=True,stage='verified')
         e.call.side_effect = invoke
 
-    def experiment(self):
+    def experiment(self, interactive=False):
         e = self.engine
         cfg = self.cycle.target.broker
         cfg.workspace = 'workflow01'
         cfg.workspace_hash = 'b'*64
-        cycle = Cycle(e, 'test', cfg.workspace, experiment=True, expected='a'*64)
+        cycle = Cycle(e, 'test', cfg.workspace, experiment=True, expected='a'*64, interactive=interactive)
         cycle.target.actions = sorted(set(cycle.actions))
         root = e.policy.root
         e.policy.state = root
@@ -70,6 +70,8 @@ class CycleTest(TestCase):
             response = original(tool,vm,action,request_id)
             if action=='tools_session':
                 e.receipt.return_value['session'] = dict(console=self.console)
+            if action=='tools_inventory':
+                e.receipt.return_value['inventory'] = dict(explorer=int(self.console=='unlocked'),logon_ui=0)
             return response
         e.call.side_effect = invoke
         e.job_result.return_value = dict(verified=True, exit_code=0, report_sha256='a'*64)
@@ -143,6 +145,31 @@ class CycleTest(TestCase):
         with self.assertRaisesRegex(Denied, 'console_not_idle'):
             cycle.run(self.issue, approved='b'*64)
         self.assertEqual(self.calls, ['desktop_start', 'tools_session'])
+
+    def test_unlocked_console_requires_an_interactive_probe_before_any_upload(self):
+        cycle = self.experiment(interactive=True)
+        self.console = 'unlocked'
+        result = cycle.run(self.issue,approved='b'*64)
+        self.assertTrue(result['expected_output_matched'])
+        self.assertEqual(self.calls,['desktop_start','tools_session','tools_inventory','tools_trial',
+            'workspace_push','workspace_pull','workspace_run','tools_session','workspace_clear','desktop_shutdown'])
+        self.engine.job_result.assert_called_with('test','workflow01-run')
+
+    def test_interactive_never_downgrades_to_batch(self):
+        cycle = self.experiment(interactive=True)
+        with self.assertRaisesRegex(Denied,'console_not_unlocked'):
+            cycle.run(self.issue,approved='b'*64)
+        self.assertEqual(self.calls,['desktop_start','tools_session'])
+        self.assertEqual(self.power,'running')
+
+    def test_input_desktop_loss_blocks_upload(self):
+        cycle = self.experiment(interactive=True)
+        self.console = 'unlocked'
+        self.fail_action = 'tools_trial'
+        with self.assertRaisesRegex(Denied,'check_original_receipts'):
+            cycle.run(self.issue,approved='b'*64)
+        self.assertEqual(self.calls[-1],'tools_trial')
+        self.assertNotIn('workspace_push',self.calls)
 
     def test_preview_and_one_completed_cycle(self):
         self.assertFalse(self.cycle.preview()['dispatched'])

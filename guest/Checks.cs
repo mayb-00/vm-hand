@@ -60,9 +60,21 @@ namespace VmHand {
         static void Protocol() {
             Check(Batch.Valid("testpack",new string('a',64)) && !Batch.Valid("testpack --x",new string('a',64)) &&
                   !Batch.Valid("testpack",new string('a',64)+"\n"));
-            Check(ConsoleState.Classify(0,0,true)==2 && ConsoleState.Classify(0,1,true)==3);
-            Check(ConsoleState.Classify(1,0,false)==1 && ConsoleState.Classify(4,1,true)==0);
-            Check(ConsoleState.Classify(1,1,true)==0 && ConsoleState.Classify(0,-1,true)==0);
+            const string probe=@"LAB\Tester";
+            Check(ConsoleState.Classify(0,0,"Tester","LAB",probe)==2);
+            Check(ConsoleState.Classify(0,1,"tester","lab",probe)==3);
+            Check(ConsoleState.Classify(1,0,"",null,null)==1 && ConsoleState.Classify(0,1,"",null,null)==1);
+            Check(ConsoleState.Classify(4,1,"Tester","LAB",probe)==0 && ConsoleState.Classify(4,1,"",null,null)==0);
+            Check(ConsoleState.Classify(1,1,"Tester","LAB",probe)==0 && ConsoleState.Classify(0,-1,"Tester","LAB",probe)==0);
+            for (int flag=0;flag<=1;flag++) {
+                Check(ConsoleState.Classify(0,flag,"Other","LAB",probe)==0);
+                Check(ConsoleState.Classify(0,flag,"Tester","OTHER",probe)==0);
+                Check(ConsoleState.Classify(0,flag,null,"LAB",probe)==0);
+                Check(ConsoleState.Classify(0,flag,"Tester",null,probe)==0);
+                Check(ConsoleState.Classify(0,flag,"Tester","",probe)==0);
+                Check(ConsoleState.Classify(0,flag,"Tester","LAB",null)==0);
+                Check(ConsoleState.Classify(0,flag,"Tester","LAB","Tester")==0);
+            }
             var vitals=new Vitals();vitals.Tick(0);vitals.Tick(499);vitals.Tick(505);vitals.Tick(4505);
             Func<char> yes=delegate { return 'Y'; };Func<char> unknown=delegate { return 'U'; };
             string request="VS1 "+new string('a',32);
