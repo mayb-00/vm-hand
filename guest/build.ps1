@@ -15,10 +15,12 @@ if(Test-Path -LiteralPath $dest){throw 'New output directory required'}
 New-Item -ItemType Directory -Path $dest | Out-Null
 $common=@('/nologo','/platform:x64','/warnaserror+','/optimize+',(Join-Path $PSScriptRoot 'Panel.cs'),(Join-Path $PSScriptRoot 'Session.cs'),(Join-Path $PSScriptRoot 'Jobs.cs'),(Join-Path $PSScriptRoot 'JobScope.cs'),(Join-Path $PSScriptRoot 'IdentityOnce.cs'),(Join-Path $PSScriptRoot 'Vitals.cs'))
 $test=Join-Path $dest 'Checks.exe'
-& $csc "/out:$test" '/main:VmHand.Checks' @common (Join-Path $PSScriptRoot 'Checks.cs')
+& $csc "/out:$test" '/main:VmHand.Checks' '/define:FIXTURE' @common (Join-Path $PSScriptRoot 'Checks.cs') (Join-Path $PSScriptRoot 'ControlRoute.cs') (Join-Path $PSScriptRoot 'LabForm.cs') (Join-Path $PSScriptRoot 'Trial.cs')
 if ($LASTEXITCODE) { throw 'Fixture compile failed' }
 & $test
 if ($LASTEXITCODE) { throw 'Fixture validation failed' }
+& $test '--private-form'
+if ($LASTEXITCODE) { throw 'Private form verification failed' }
 $agent=Join-Path $dest 'PANEL.EXE'
 & $csc "/out:$agent" '/main:VmHand.Program' @common
 if ($LASTEXITCODE) { throw 'Panel compile failed' }

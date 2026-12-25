@@ -8,7 +8,8 @@ import tomllib
 
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
-ACTIONS = ('start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'tools_trial', 'tools_window', 'tools_transfer', 'link_up', 'link_down')
+BROKER_ACTIONS = ('tools_trial', 'tools_window', 'tools_transfer', 'tools_form')
+ACTIONS = ('start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', *BROKER_ACTIONS, 'link_up', 'link_down')
 
 
 class Denied(Exception):
@@ -115,12 +116,13 @@ def load(path):
             require(all(t.pipe != pipe for t in targets.values()))
         require(not {'cancel_sysprep', 'file_trial', 'desktop_shutdown', 'desktop_start', 'link_up', 'link_down'}.intersection(acts) or pipe is not None)
         broker = None
-        require(('broker' in spec) == bool({'tools_trial', 'tools_window', 'tools_transfer'}.intersection(acts)))
+        require(('broker' in spec) == bool(set(BROKER_ACTIONS).intersection(acts)))
         require('tools_window' not in acts or pipe is not None)
         if 'broker' in spec:
             b = spec['broker']
             require(isinstance(b, dict) and set(b) - {'ticket'} == {'helper', 'vault', 'helper_hash', 'vix_hash', 'baseline'})
             require(type(b.get('ticket', False)) is bool)
+            require('tools_form' not in acts or not b.get('ticket'), 'form_requires_confirmation')
             helper = checked_path(b['helper'])
             vault = checked_path(b['vault'], True)
             require(helper.name == 'VMHand.Local.exe' and type(b['baseline']) is int and b['baseline'] > 0)

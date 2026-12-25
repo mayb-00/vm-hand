@@ -5,12 +5,12 @@ import os
 import time
 
 from . import catalog, history, recovery, saved, vitals
-from .policy import ACTIONS, TOKEN, Denied, checked_path, require
+from .policy import ACTIONS, BROKER_ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
 GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified',
          'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified',
-         'tools_transfer': 'tools_file_roundtrip_verified',
+         'tools_transfer': 'tools_file_roundtrip_verified', 'tools_form': 'private_form_verified',
          'link_up': 'adapter_connected', 'link_down': 'adapter_disconnected'}
 BOOT = ('start', 'desktop_start', 'resume')
 PRE = {'start': 'off', 'desktop_start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
@@ -26,7 +26,7 @@ def readiness(action, status, target):
         return 'wrong_power_state'
     if action in ('desktop_shutdown', 'desktop_start', 'link_up', 'link_down'):
         return 'check_interactive_desktop'
-    if action in ('tools_trial', 'tools_window', 'tools_transfer'):
+    if action in BROKER_ACTIONS:
         return 'operator_ticket_required' if target.broker and target.broker.ticket else 'local_confirmation_required'
     if action in GUEST:
         return 'check_guest_panel' if action == 'cancel_sysprep' else 'check_job_session'
@@ -139,7 +139,7 @@ class Engine:
         if isinstance(status['snapshots'], int) and status['catalog'].get('count', status['snapshots']) != status['snapshots']:
             status['catalog'] = {'status': 'inconsistent'}
         status['actions'] = {action: readiness(action, status, target) for action in ACTIONS
-                             if (action in target.actions if action in ('tools_trial', 'tools_window', 'tools_transfer') else
+                             if (action in target.actions if action in BROKER_ACTIONS else
                                  (action not in GUEST and action not in ('desktop_shutdown', 'desktop_start')) or target.pipe)}
         return status
 
@@ -228,7 +228,7 @@ class Engine:
             self.backend.file_trial(target, execute=False)
         if action in ('link_up', 'link_down'):
             self.backend.desktop_link(target, action, execute=False)
-        if action in ('tools_trial', 'tools_window', 'tools_transfer'):
+        if action in BROKER_ACTIONS:
             from .broker import review
             review(self.backend, target, action)
             if action == 'tools_window':

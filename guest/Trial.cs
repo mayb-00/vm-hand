@@ -5,7 +5,7 @@ using System.Security.Principal;
 using Microsoft.Win32;
 
 namespace VmHand {
-    // Two fixed modes, no host-supplied paths or payloads. --window serves VS1 on COM1.
+    // Fixed modes, no host-supplied paths or payloads. --window serves VS1 on COM1.
     // Runs only a fixed synthetic I/O test and returns a small status code.
     internal static class Trial {
         internal static int Code(bool interactive,char desktop,char network) {
@@ -33,13 +33,18 @@ namespace VmHand {
             try {
                 const string bios=@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS";
                 bool window=args.Length==1 && args[0]=="--window";
-                if ((!window && args.Length!=0) || !Environment.Is64BitProcess ||
+                bool form=args.Length==1 && args[0]=="--form";
+                if ((!window && !form && args.Length!=0) || !Environment.Is64BitProcess ||
                     Registry.GetValue(bios,"SystemManufacturer","") as string!="VMware, Inc." ||
                     !((Registry.GetValue(bios,"SystemProductName","") as string)??"").StartsWith("VMware",StringComparison.OrdinalIgnoreCase)) return 80;
                 using (var me=WindowsIdentity.GetCurrent()) {
                     if (me.IsSystem || me.IsAnonymous || new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator)) return 81;
                 }
                 if (!Environment.UserInteractive || Vitals.Desktop()!='Y') return 83;
+                if (form) {
+                    if (!LabForm.PrivateRun(Cycle)) return 85;
+                    return Vitals.Desktop()=='Y' ? 118 : 83;
+                }
                 Cycle();
                 if (window) {
                     using (JobScope scope=JobScope.Enter()) {

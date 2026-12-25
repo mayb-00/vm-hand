@@ -133,12 +133,20 @@ namespace VmHand {
                 }
                 return 0;
             }
+            if (args.Length==1 && args[0]=="--private-form") return LabForm.PrivateRun(Trial.Cycle) ? 0 : 1;
             Protocol();
             Console.WriteLine("Session checks passed");
             IntPtr desktop=CreateDesktop("VMHand_"+Guid.NewGuid().ToString("N"),IntPtr.Zero,IntPtr.Zero,0,0x01FF,IntPtr.Zero);
             if (desktop==IntPtr.Zero) { Console.WriteLine("CreateDesktop error: "+Marshal.GetLastWin32Error()); return 2; }
             if (!SetThreadDesktop(desktop)) { Console.WriteLine("SetThreadDesktop error: "+Marshal.GetLastWin32Error()); return 2; }
-            try { Windows(); }
+            try {
+                Windows();
+                int runs=0;
+                Action count=delegate { runs++; };
+                for (int i=1;i<=3;i++) Check(!LabForm.Exercise(count,i) && runs==0);
+                Check(!LabForm.Exercise(delegate { throw new InvalidOperationException(); },0));
+                Check(LabForm.Exercise(count,0) && runs==1);
+            }
             catch (Exception error) { Console.WriteLine(error.GetType().Name+" check="+index); return 1; }
             // Process exit releases the isolated desktop and its windows as one fixture.
             Console.WriteLine("Private desktop button checks passed");return 0;

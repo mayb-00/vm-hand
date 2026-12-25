@@ -8,7 +8,7 @@ import threading
 import time
 
 from . import panel
-from .policy import Denied, checked_path, require
+from .policy import BROKER_ACTIONS, Denied, checked_path, require
 
 MAX_OUTPUT = 262144
 
@@ -287,7 +287,7 @@ class Workstation:
             return self.guest_panel(vm, cancel=True)
         if action == 'file_trial':
             return self.file_trial(vm, execute=True, token=token)
-        if action in ('tools_trial', 'tools_window', 'tools_transfer'):
+        if action in BROKER_ACTIONS:
             from .broker import run as run_trial
             return run_trial(self, vm, action, token)
         raise Denied('unsupported')

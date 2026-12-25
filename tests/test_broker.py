@@ -140,6 +140,24 @@ baseline = 2
             self.process.assert_not_called()
         self.assertEqual(self.engine.call('issue')['reason'], 'unknown_tool')
 
+    def test_private_form_rejects_generic_trial_success(self):
+        cfg = self.text.replace('tools_trial', 'tools_form')
+        self.cfg.write_text(cfg+'ticket=true\n', encoding='utf8')
+        with self.assertRaisesRegex(Denied, 'form_requires_confirmation'):
+            load(self.cfg)
+        self.cfg.write_text(cfg, encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        self.assertEqual(self.engine.plan('test','tools_form')['expect'], 'private_form_verified')
+        self.assertEqual(self.call()['reason'], 'not_allowed')
+        self.process.return_value.wait.return_value = 118
+        result = self.engine.call('apply',vm='test',action='tools_form',request_id='uicheck01')
+        self.assertEqual(result['stage'], 'verified')
+        self.assertEqual(self.process.call_args.args[0][1], 'guest-form')
+        self.process.return_value.wait.return_value = 117
+        result = self.engine.call('apply',vm='test',action='tools_form',request_id='uicheck02')
+        self.assertEqual(result['stage'], 'unconfirmed')
+        self.assertTrue(result['held'])
+
     def test_noninteractive_transfer_has_a_separate_postcondition(self):
         self.cfg.write_text(self.text.replace('tools_trial','tools_transfer')+'ticket=true\n',encoding='utf8')
         self.engine.policy = self.engine.backend.policy = load(self.cfg)
