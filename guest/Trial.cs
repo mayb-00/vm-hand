@@ -35,10 +35,12 @@ namespace VmHand {
                 bool window=args.Length==1 && args[0]=="--window";
                 bool form=args.Length==1 && args[0]=="--form";
                 bool project=args.Length==3 && args[0]=="--project";
-                if ((!window && !form && !project && args.Length!=0) || !Environment.Is64BitProcess ||
+                bool session=args.Length==1 && args[0]=="--console-state";
+                if ((!window && !form && !project && !session && args.Length!=0) || !Environment.Is64BitProcess ||
                     Registry.GetValue(bios,"SystemManufacturer","") as string!="VMware, Inc." ||
                     !((Registry.GetValue(bios,"SystemProductName","") as string)??"").StartsWith("VMware",StringComparison.OrdinalIgnoreCase)) return 80;
                 using (var me=WindowsIdentity.GetCurrent()) {
+                    if (session) return ConsoleState.Observe(me);
                     if (me.IsSystem || me.IsAnonymous || new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator)) return 81;
                 }
                 if (!Environment.UserInteractive || Vitals.Desktop()!='Y') return 83;

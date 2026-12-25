@@ -34,6 +34,8 @@
 
 ## 独立授权的长窗口
 
+`tools_session` 需要单独授权和 `ticket=true`。固定的 `guest-session` 探针只在非交互认证中运行，不接收任务或路径。Windows 10+ x64 来宾通过 [WTSInfoEx](https://learn.microsoft.com/windows/win32/api/wtsapi32/ns-wtsapi32-wtsinfoex_level1_w) 两次核对本地控制台，仅读取用户是否存在及锁定标志。`console` 返回 `unknown`、`no_user`、`locked` 或 `unlocked`，未确认时不能推断已解锁。`tools_token` 仅表示探针自身令牌的管理员组是否启用，不能推断控制台用户身份或权限。即使读到 `unlocked` 也要在执行时独立核对交互环境。只读诊断允许报告 `admin_enabled`，不允许以该权限执行项目。不会发送按键、设置自动登录、采集用户名或更改账户。回执是当时的采样，不是实时状态。
+
 `tools_inventory` 单独授权且仅允许 `ticket=true`。使用 Tools 非交互认证和单次 `guest-inventory` 凭单，核对基线后读取 VIX CPU 数、配置内存及来宾进程列表。按 5 个固定映像名在本机助手内计数：Explorer、LogonUI、VMware Tools、MSI 和 Shell Infrastructure Host。仅取名称属性，不请求命令行、所有者、PID 或窗口内容；只输出整数计数。`inventory` 摘要保存在原请求的验证回执中，认证退出和后态检查失败不发布。名称计数不证明程序身份、桌面解锁、可用内存或安装进度，不产生操作权限。`inventory` 工具本身仍只列本地目标，不登录来宾。
 
 `tools_form` 使用同一代理，要求已有交互环境、固定程序新摘要和独立授权。可逐次确认，也可使用独立的 `guest-form` 凭单，不能复用 `guest-trial` 凭单。工作程序自身在非输入桌面创建文件校验窗，不切换输入桌面。依次核对同线程、同进程的三个直接子控件、角色、编号、文本和状态，切换“Verify readback”并核对选中，再单次执行“Run file check”。只有同一窗口回读 `Verified`、恰好一次文件试验、关闭成功、交互桌面复核以及宿主回收清理均成功才接受 118；普通作业的 115～117 不适用。只在 Windows 私有桌面夹具完成此路径的控件和文件测试，不能推断已通过真实来宾实测。

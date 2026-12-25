@@ -58,6 +58,9 @@ namespace VmHand {
             Check(clicks == 1);
         }
         static void Protocol() {
+            Check(ConsoleState.Classify(0,0,true)==2 && ConsoleState.Classify(0,1,true)==3);
+            Check(ConsoleState.Classify(1,0,false)==1 && ConsoleState.Classify(4,1,true)==0);
+            Check(ConsoleState.Classify(1,1,true)==0 && ConsoleState.Classify(0,-1,true)==0);
             var vitals=new Vitals();vitals.Tick(0);vitals.Tick(499);vitals.Tick(505);vitals.Tick(4505);
             Func<char> yes=delegate { return 'Y'; };Func<char> unknown=delegate { return 'U'; };
             string request="VS1 "+new string('a',32);

@@ -7,6 +7,17 @@ FIELDS = ('configured_vcpus', 'configured_memory_mib', 'processes', 'explorer', 
           'tools_daemon', 'installer', 'shell_infrastructure')
 
 
+def session(code):
+    require(type(code) is int and 120 <= code <= 127, 'session_not_verified')
+    return dict(console=('unknown', 'no_user', 'locked', 'unlocked')[code % 4],
+                tools_token='admin_enabled' if code >= 124 else 'non_admin')
+
+
+def validate_session(row):
+    require(isinstance(row, dict) and row in [session(i) for i in range(120, 128)], 'invalid_session')
+    return row
+
+
 def validate(row):
     require(isinstance(row, dict) and set(row) == set(FIELDS) and
             all(type(v) is int and v >= 0 for v in row.values()), 'invalid_inventory')

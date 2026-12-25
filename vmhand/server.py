@@ -5,9 +5,9 @@ from typing import Any, Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-Action = Literal['start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'tools_inventory', 'workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run', 'link_up', 'link_down']
+Action = Literal['start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'tools_inventory', 'tools_session', 'workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run', 'link_up', 'link_down']
 Goal = Literal['running', 'off', 'suspended']
-Intent = Literal['running', 'off', 'suspended', 'panel', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'tools_inventory', 'workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run', 'link_up', 'link_down', 'checkpoint', 'recover']
+Intent = Literal['running', 'off', 'suspended', 'panel', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'tools_inventory', 'tools_session', 'workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run', 'link_up', 'link_down', 'checkpoint', 'recover']
 
 
 def server(engine):

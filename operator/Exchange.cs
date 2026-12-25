@@ -14,7 +14,7 @@ namespace VmHand.Operator {
         int RunFixed(string name);
     }
     internal static class Exchange {
-        internal static int ProgramTrial(ITrial api,string folder) {
+        internal static int ProgramTrial(ITrial api,string folder,bool session=false) {
             LocalStore.Local(folder,true);
             string id="vmhand-"+Guid.NewGuid().ToString("N");
             string remote=@"C:\Windows\Temp\"+id+".exe";
@@ -41,7 +41,7 @@ namespace VmHand.Operator {
                 File.Delete(copy);
                 if (pass==0) {
                     int code=api.RunFixed(remote);
-                    LocalStore.Check((code>=80 && code<=85) || (code>=109 && code<=119));
+                    LocalStore.Check((code>=80 && code<=85) || (session ? code>=120 && code<=127 : code>=109 && code<=119));
                     result=code;
                 }
             }

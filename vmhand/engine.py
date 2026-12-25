@@ -11,7 +11,7 @@ from .workstation import Workstation, available_mib, recent_tools
 GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified',
          'file_sample': 'registered_sample_verified',
          'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified',
-         'tools_inventory': 'guest_counts_collected',
+         'tools_inventory': 'guest_counts_collected', 'tools_session': 'console_sample_collected',
          'tools_transfer': 'tools_file_roundtrip_verified', 'tools_form': 'private_form_verified',
          'workspace_run': 'project_report_collected',
          'workspace_push': 'archive_published', 'workspace_pull': 'archive_collected',
@@ -74,11 +74,11 @@ def binding(target, request_id, action):
     return hashlib.sha256(data.encode()).hexdigest()
 
 
-REPORTS = {'tools_window': 'window', 'tools_inventory': 'inventory'}
+REPORTS = {'tools_session': 'session', 'tools_window': 'window', 'tools_inventory': 'inventory'}
 
 
 def report_digest(scope, field, report):
-    validate = {'window': vitals.verified_window, 'inventory': inventory.validate}[field]
+    validate = {'session': inventory.validate_session, 'window': vitals.verified_window, 'inventory': inventory.validate}[field]
     summary = json.dumps(validate(report), sort_keys=True, separators=(',', ':'))
     return hashlib.sha256((scope + '\0' + summary).encode('ascii')).hexdigest()
 
@@ -322,7 +322,7 @@ class Engine:
         require(action in ACTIONS, 'invalid_receipt')
         field = REPORTS.get(action)
         context = action
-        if field and ('format' in records[0] or action == 'tools_inventory'):
+        if field and ('format' in records[0] or action != 'tools_window'):
             require(records[0].pop('format', None) == field+'1' and 'binding' in records[0], 'invalid_receipt')
             context = action + ':1'
             if records[-1].get('stage') == 'verified':

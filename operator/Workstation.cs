@@ -41,10 +41,11 @@ namespace VmHand.Operator {
         sealed class Transfer : ITrial, IWorkspace {
             readonly int vm;
             static readonly IntPtr Null=IntPtr.Zero;
-            readonly bool window,form;
+            readonly bool window,form,session;
             readonly string project;
-            internal Transfer(int handle,bool observe=false,bool controls=false,string run=null) {
-                project=run;
+            internal Transfer(int handle,bool observe=false,bool controls=false,string run=null,bool sessionProbe=false) {
+                LocalStore.Check(!sessionProbe || (!observe && !controls && run==null));
+                project=run;session=sessionProbe;
                 LocalStore.Check(!(observe && controls));
                 vm=handle;window=observe;form=controls;
             }
@@ -65,7 +66,7 @@ namespace VmHand.Operator {
                 if (window) {
                     using (var signal=Console.OpenStandardOutput()) { signal.WriteByte(83);signal.Flush(); }
                 }
-                byte[] args=window ? PathBytes("--window") : form ? PathBytes("--form") : null;
+                byte[] args=session ? PathBytes("--console-state") : window ? PathBytes("--window") : form ? PathBytes("--form") : null;
                 if (project!=null) {
                     string[] spec=project.Split(':');
                     LocalStore.Check(spec[0]=="workspace-run" && Workspace.Valid(project,spec[1]+"-run"));
@@ -147,7 +148,7 @@ namespace VmHand.Operator {
                 }
             });
         }
-        internal int CheckGuest(byte[] secret, byte[] pair, string trialFolder=null, bool program=false, bool window=false, bool form=false, string workspace=null, bool inventory=false) {
+        internal int CheckGuest(byte[] secret, byte[] pair, string trialFolder=null, bool program=false, bool window=false, bool form=false, string workspace=null, bool inventory=false, bool session=false) {
             int result=0;
             int cut=Array.IndexOf(pair,(byte)10);
             LocalStore.Check(cut>0 && cut<=128 && cut<pair.Length-2 && pair[pair.Length-1]==0);
@@ -163,7 +164,8 @@ namespace VmHand.Operator {
                     Finish(VixVM_LoginInGuest(handle,user,IntPtr.Add(pin.AddrOfPinnedObject(),cut+1),
                         program || project ? RequireInteractiveEnvironment : 0,IntPtr.Zero,IntPtr.Zero),0);
                     try {
-                        if (inventory) result=Finish(VixVM_ListProcessesInGuest(handle,0,IntPtr.Zero,IntPtr.Zero),-4,18000,handle);
+                        if (session) result=Exchange.ProgramTrial(new Transfer(handle,sessionProbe:true),trialFolder,true);
+                        else if (inventory) result=Finish(VixVM_ListProcessesInGuest(handle,0,IntPtr.Zero,IntPtr.Zero),-4,18000,handle);
                         else if (workspace!=null) {
                             using (var input=Console.OpenStandardInput()) using (var output=Console.OpenStandardOutput())
                                 result=Workspace.Exchange(new Transfer(handle,run:project ? workspace : null),trialFolder,workspace,input,output);

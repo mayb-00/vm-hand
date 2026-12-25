@@ -302,6 +302,33 @@ baseline = 2
         self.assertFalse(fresh.call('receipt',vm='test',request_id='counts01')['ok'])
         self.process.assert_called_once()
 
+    def test_session_probe_is_not_a_logon(self):
+        from vmhand.inventory import session, validate_session
+        for code in (0, 81, 117, 118, 119, 128, 123.0):
+            with self.assertRaises(Denied):
+                session(code)
+        for code in range(120, 128):
+            self.assertEqual(validate_session(session(code)), session(code))
+        with self.assertRaises(Denied):
+            validate_session(dict(session(123), owner='private'))
+        cfg = self.text.replace('tools_trial', 'tools_session')
+        self.cfg.write_text(cfg, encoding='utf8')
+        with self.assertRaisesRegex(Denied,'session_requires_ticket'):
+            load(self.cfg)
+        self.cfg.write_text(cfg+'ticket=true\n', encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        self.process.return_value.wait.return_value = 126
+        result = self.engine.call('apply', vm='test', action='tools_session', request_id='session01')
+        self.assertEqual(result['session'], dict(console='locked', tools_token='admin_enabled'))
+        self.assertEqual(self.process.call_args.args[0][1], 'guest-session')
+        self.cfg.write_text(self.text, encoding='utf8')
+        fresh = Engine(load(self.cfg))
+        self.assertEqual(fresh.receipt('test', 'session01')['session'], session(126))
+        path, _ = fresh.paths('test', 'session01')
+        path.write_bytes(path.read_bytes().replace(b'locked', b'unlocked'))
+        self.assertFalse(fresh.call('receipt', vm='test', request_id='session01')['ok'])
+        self.process.assert_called_once()
+
     def test_private_form_rejects_generic_trial_success(self):
         cfg = self.text.replace('tools_trial', 'tools_form')
         self.cfg.write_text(cfg+'ticket=true\n', encoding='utf8')

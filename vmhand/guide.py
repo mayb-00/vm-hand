@@ -70,7 +70,7 @@ def suggest(engine, vm, goal, request_id=None):
     if action in ('tools_trial', 'tools_window', 'tools_form'):
         result['prerequisite'] = ('interactive_desktop_and_operator_ticket' if target.broker and target.broker.ticket
                                   else 'interactive_desktop_and_local_confirmation')
-    if action in ('tools_transfer', 'tools_inventory'):
+    if action in ('tools_transfer', 'tools_inventory', 'tools_session'):
         result['prerequisite'] = ('tools_and_operator_ticket' if target.broker and target.broker.ticket
                                   else 'tools_and_local_confirmation')
     if action in ('link_up', 'link_down'):
