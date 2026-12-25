@@ -59,7 +59,15 @@ def locate(toolbar):
             bounds = [c.c_long() for _ in range(4)]
             location = call(22, *([c.c_void_p] * 4), Variant)
             require(location(obj, *(c.byref(v) for v in bounds), child) == 0, 'vm_menu_location')
-            return tuple(v.value for v in bounds)
+            x, y, width, height = (v.value for v in bounds)
+            hit = Variant()
+            try:
+                test = call(24, c.c_long, c.c_long, c.c_void_p)  # IAccessible::accHitTest
+                require(test(obj, x + width // 2, y + height // 2, c.byref(hit)) == 0 and
+                        hit.vt == 3 and hit.value == child.value, 'vm_menu_hit_mismatch')
+            finally:
+                auto.VariantClear(c.byref(hit))
+            return x, y, width, height
         finally:
             call(2)(obj)
     finally:

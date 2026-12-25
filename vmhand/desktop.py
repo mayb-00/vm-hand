@@ -20,6 +20,29 @@ def message_ok(name, body):
             not any(token in text for token in ('power off', 'force', 'reset', 'suspend', 'delete', 'restart')))
 
 
+def toolbar_point(u, bar):
+    # IAccessible returns physical screen pixels. PostMessage needs client pixels
+    # in the receiving toolbar's own coordinate space, not the Python process's.
+    context = bind(u, 'GetWindowDpiAwarenessContext', c.c_void_p, w.HWND)(bar)
+    awareness = bind(u, 'GetAwarenessFromDpiAwarenessContext', c.c_int, c.c_void_p)
+    require(context and awareness(context) == 2, 'unsupported_dpi_context')
+    switch = bind(u, 'SetThreadDpiAwarenessContext', c.c_void_p, c.c_void_p)
+    previous = switch(context)
+    require(previous, 'dpi_switch_failed')
+    try:
+        x, y, width, height = locate(bar)
+        require(10 <= width <= 256 and 10 <= height <= 128, 'menu_bounds')
+        point = w.POINT(x + width // 2, y + height // 2)
+        window = bind(u, 'WindowFromPoint', w.HWND, w.POINT)
+        rect = w.RECT()
+        require(window(point) == bar and u.ScreenToClient(bar, c.byref(point)) and
+                u.GetClientRect(bar, c.byref(rect)) and
+                0 <= point.x < min(32768, rect.right) and 0 <= point.y < min(32768, rect.bottom), 'menu_occluded')
+        return bar, point.x | (point.y << 16)
+    finally:
+        require(switch(previous), 'dpi_restore_failed')
+
+
 class Desktop:
     def __init__(self, exe, name, guard):
         require(os.name == 'nt' and c.sizeof(c.c_void_p) == 8, 'windows_x64_required')
@@ -99,14 +122,7 @@ class Desktop:
         require(not any(self.cls(h) == '#32768' for h in self.verify()), 'menu_already_open')
         bars = [h for h in self.visible(self.frame) if self.cls(h) == 'wui.unibar.Toolbar']
         require(len(bars) == 1, 'missing_toolbar')
-        bar = bars[0]
-        x, y, width, height = locate(bar)
-        require(10 <= width <= 256 and 10 <= height <= 128, 'menu_bounds')
-        point = w.POINT(x + width // 2, y + height // 2)
-        window = bind(self.u, 'WindowFromPoint', w.HWND, w.POINT)
-        require(window(point) == bar and self.u.ScreenToClient(bar, c.byref(point)) and
-                0 <= point.x < 32768 and 0 <= point.y < 32768, 'menu_occluded')
-        return bar, point.x | (point.y << 16)
+        return toolbar_point(self.u, bars[0])
 
     def post(self, h, msg, key, data):
         require(self.owner(h) == self.pid and self.u.PostMessageW(h, msg, key, data), 'post_failed')
