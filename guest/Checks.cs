@@ -55,6 +55,11 @@ namespace VmHand {
             Check(clicks == 1);
         }
         static void Protocol() {
+            var vitals=new Vitals();vitals.Tick(0);vitals.Tick(499);vitals.Tick(505);vitals.Tick(4505);
+            Func<char> yes=delegate { return 'Y'; };Func<char> unknown=delegate { return 'U'; };
+            string request="VS1 "+new string('a',32);
+            Check(vitals.Reply(request,yes,unknown).EndsWith(" 4505 3 4000 YU",StringComparison.Ordinal));
+            Check(vitals.Reply(request+"\n",yes,unknown)==null && vitals.Reply("ping",yes,unknown)==null);
             int attempts = 0; long now = 0;
             string prefix = "VH1 " + new string('1', 32) + " ";
             CheckPanel check = delegate(bool cancel, ref string instance) {

@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.9.0 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 0.9.1 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 一次配置
 
@@ -63,6 +63,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `restore_review` | `vm, anchor, safety` | 只核对两个已验证的关机快照请求编号及其父子关系 |
 | `job_result` | `vm, request_id, cross_check?` | 配置串口时可用；可要求同时核验本地与来宾的结果，不重跑、不解除暂停 |
 | `apply` | `vm, action, request_id` | 只在策略允许至少一种动作时注册；每个请求最多派发一次 |
+| `guest_status` | `vm` | 只用于新版来宾 S 会话：取得会话计时、控制台输入桌面和网络可用性标志；CLI `--window` 额外执行 900 秒双端计时检查 |
 | `guest_ping` | `vm, transport_only?` | 无需密码。默认检查已开启的 R/C/J 会话，`transport_only=true` 仅连接并核验宿主串口端点，不发送数据。不要在 U 登记或其他作业期间占用管道 |
 | `guest_panel` | `vm` | 可选的来宾内 Sysprep 窗口核验，不截屏，不回传窗口文字 |
 

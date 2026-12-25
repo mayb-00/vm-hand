@@ -131,6 +131,20 @@ class Workstation:
         return {b'running': 'running', b'installed': 'installed', b'not installed': 'absent',
                 b'unknown': 'unknown'}.get(raw, 'unknown')
 
+    def guest_status(self, vm, seconds):
+        from .vitals import observe
+        raw = self.vmrun('list')
+        require(parse_list(raw, vm.vmx) and len(raw.splitlines()) == 2, 'dedicated_guest_required')
+
+        def guard():
+            self.policy.current()
+            panel.verify_config(vm)
+            require(not (self.policy.state / (vm.name + '.hold')).exists(), 'operator_review_required')
+            require(self.vmrun('list') == raw, 'state_changed')
+
+        with panel.connect(self.policy, vm) as link:
+            return observe(link, seconds, available_mib, guard)
+
     def guest_transport(self, vm):
         # Check an idle host pipe without sending any guest bytes. Never fetch credentials.
         raw = self.vmrun('list')

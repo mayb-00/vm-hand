@@ -77,7 +77,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'guest_ping', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -131,6 +131,10 @@ class Engine:
         status['actions'] = {action: readiness(action, status, target) for action in ACTIONS
                              if (action not in GUEST and action != 'desktop_shutdown') or target.pipe}
         return status
+
+    def guest_status(self, vm, *, window=False):
+        require(type(window) is bool, 'invalid_input')
+        return self.backend.guest_status(self._guest_target(vm), 900 if window else 0)
 
     def guest_ping(self, vm, *, transport_only=False):
         require(type(transport_only) is bool, 'invalid_input')

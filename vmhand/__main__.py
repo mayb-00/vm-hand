@@ -11,13 +11,15 @@ def main():
     parser.add_argument('--config', type=Path, required=True)
     commands = parser.add_subparsers(dest='tool', required=True)
     for name, fields in {'serve': (), 'inventory': (), 'guide': ('vm', 'goal'), 'inspect': ('vm',), 'probe': ('vm',), 'guest_panel': ('vm',),
-                         'guest_ping': ('vm',),
+                         'guest_ping': ('vm',), 'guest_status': ('vm',),
                          'restore_review': ('vm', 'anchor', 'safety'),
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
                          'receipt': ('vm', 'request_id'), 'job_result': ('vm', 'request_id'), 'wait': ('vm', 'goal')}.items():
         cmd = commands.add_parser(name)
         for field in fields:
             cmd.add_argument(field)
+        if name == 'guest_status':
+            cmd.add_argument('--window', action='store_true', help='Observe S-mode timing for 900 seconds')
         if name == 'guest_ping':
             cmd.add_argument('--transport-only', action='store_true')
         if name == 'job_result':

@@ -98,10 +98,12 @@ namespace VmHand {
                 Console.WriteLine("R = read-only COM1 session   C = permit one verified Sysprep Cancel");
                 Console.WriteLine("J = one file round trip, at most 64 KiB, own worker only, no Cancel");
                 Console.WriteLine("J requires a non-elevated guest. Requests guest system awake for this session only (15 min).");
+                Console.WriteLine("S = 20 min read-only session: timer, active default input desktop and network availability flags.");
                 Console.WriteLine("U = send only this local account name once to the host enrollment window. No password.");
                 Console.WriteLine("Use only with a dedicated local VM Hand pipe. Any other key exits.");
                 var key = Console.ReadKey(true).Key;
                 if (key == ConsoleKey.U) return IdentityOnce.Run();
+                if (key == ConsoleKey.S) return Vitals.Serve();
                 if (key != ConsoleKey.R && key != ConsoleKey.C && key != ConsoleKey.J) return 0;
                 if (key == ConsoleKey.J) {
                     using (JobScope scope = JobScope.Enter()) return Serve(false, true);
