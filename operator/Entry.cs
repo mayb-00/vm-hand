@@ -64,6 +64,27 @@ namespace VmHand.Operator {
                         MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
                     old.Forget(); return 0;
                 }
+                if (verb=="guest-transfer") {
+                    if (MessageBox.Show("仅本次使用此虚拟机的两份凭据，验证 VMware Tools 文件往返？\n"+
+                        "登录一次，在来宾 Windows 临时目录新建 4096 字节随机文件，回收核验后仅删除本次文件并退出 API 会话。失败可能留下临时文件。不会启动程序或解锁桌面。\n"+path,
+                        "VM Hand · 一次文件验证",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
+                    var machine=new LocalStore(root,path,false);
+                    var account=new LocalStore(root,path,false,true);
+                    LocalStore.Check(machine.Exists() && account.Exists());
+                    string folder=Path.Combine(root,"trial-"+Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(folder);
+                    byte[] key=null,pair=null;
+                    try {
+                        using (var api=new Workstation(args[3],args[4],path)) {
+                            key=machine.Read(); pair=account.Read();
+                            api.CheckGuest(key,pair,folder);
+                        }
+                    } finally {
+                        if (key!=null) Array.Clear(key,0,key.Length);
+                        if (pair!=null) Array.Clear(pair,0,pair.Length);
+                    }
+                    Directory.Delete(folder,false); return 31;
+                }
                 if (verb!="enroll" && verb!="power" && verb!="host-check" && verb!="facts") return 2;
                 if (verb=="facts" && MessageBox.Show("仅本次使用已保存的 VMware 凭据，读取电源、Tools 状态与快照总数？\n不会读取名称、登录来宾或改变快照。\n"+path,
                     "VM Hand · 一次只读核验",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;

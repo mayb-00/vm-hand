@@ -28,6 +28,27 @@ namespace VmHand.Operator {
         [DllImport(Lib)] static extern ulong VixSnapshot_GetChild(int snapshot,int index,out int child);
         [DllImport(Lib)] static extern int VixVM_LoginInGuest(int vm,byte[] user,IntPtr password,int flags,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern int VixVM_LogoutFromGuest(int vm,IntPtr callback,IntPtr data);
+        [DllImport(Lib)] static extern int VixVM_WaitForToolsInGuest(int vm,int seconds,IntPtr callback,IntPtr data);
+        [DllImport(Lib)] static extern int VixVM_FileExistsInGuest(int vm,byte[] path,IntPtr callback,IntPtr data);
+        [DllImport(Lib)] static extern int VixVM_DeleteFileInGuest(int vm,byte[] path,IntPtr callback,IntPtr data);
+        [DllImport(Lib)] static extern int VixVM_CopyFileFromHostToGuest(int vm,byte[] from,byte[] to,int options,int props,IntPtr callback,IntPtr data);
+        [DllImport(Lib)] static extern int VixVM_CopyFileFromGuestToHost(int vm,byte[] from,byte[] to,int options,int props,IntPtr callback,IntPtr data);
+        sealed class Transfer : ITransfer {
+            readonly int vm;
+            static readonly IntPtr Null=IntPtr.Zero;
+            internal Transfer(int handle) { vm=handle; }
+            static byte[] PathBytes(string path) { return Encoding.UTF8.GetBytes(path+"\0"); }
+            public bool Exists(string name) {
+                return Finish(VixVM_FileExistsInGuest(vm,PathBytes(name),Null,Null),-1)==1;
+            }
+            public void Send(string local,string remote) {
+                Finish(VixVM_CopyFileFromHostToGuest(vm,PathBytes(local),PathBytes(remote),0,0,Null,Null),0);
+            }
+            public void Fetch(string remote,string local) {
+                Finish(VixVM_CopyFileFromGuestToHost(vm,PathBytes(remote),PathBytes(local),0,0,Null,Null),0);
+            }
+            public void Remove(string name) { Finish(VixVM_DeleteFileInGuest(vm,PathBytes(name),Null,Null),0); }
+        }
         int host;
         readonly byte[] vmx;
         internal Workstation(string dll,string hash,string path) {
@@ -51,6 +72,10 @@ namespace VmHand.Operator {
                 int result;
                 LocalStore.Check(VixJob_GetError(job)==0);
                 if (kind==0) return 0;
+                if (kind==-1) {
+                    LocalStore.Check(VixJob_Wait(job,3011,out result,0)==0 && (result==0 || result==1));
+                    return result;
+                }
                 LocalStore.Check(VixJob_Wait(job,3010,out result,0)==0 && result!=0 && Vix_GetHandleType(result)==kind);
                 return result;
             } finally { Vix_ReleaseHandle(job); }
@@ -72,7 +97,7 @@ namespace VmHand.Operator {
             return total;
         }
         internal int Power(byte[] secret) { return Query(secret,false); }
-        internal void CheckGuest(byte[] secret, byte[] pair) {
+        internal void CheckGuest(byte[] secret, byte[] pair, string trialFolder=null) {
             int cut=Array.IndexOf(pair,(byte)10);
             LocalStore.Check(cut>0 && cut<=128 && cut<pair.Length-2 && pair[pair.Length-1]==0);
             byte[] user=new byte[cut+1];
@@ -80,8 +105,11 @@ namespace VmHand.Operator {
             var pin=GCHandle.Alloc(pair,GCHandleType.Pinned);
             try {
                 Query(secret,false,delegate(int handle) {
+                    if (trialFolder!=null) Finish(VixVM_WaitForToolsInGuest(handle,12,IntPtr.Zero,IntPtr.Zero),0);
                     Finish(VixVM_LoginInGuest(handle,user,IntPtr.Add(pin.AddrOfPinnedObject(),cut+1),0,IntPtr.Zero,IntPtr.Zero),0);
-                    Finish(VixVM_LogoutFromGuest(handle,IntPtr.Zero,IntPtr.Zero),0);
+                    try {
+                        if (trialFolder!=null) Exchange.Run(new Transfer(handle),trialFolder);
+                    } finally { Finish(VixVM_LogoutFromGuest(handle,IntPtr.Zero,IntPtr.Zero),0); }
                 });
             } finally { pin.Free(); Array.Clear(user,0,user.Length); }
         }

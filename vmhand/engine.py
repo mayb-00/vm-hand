@@ -122,6 +122,8 @@ class Engine:
         if status['power'] == 'running':
             log = target.vmx.with_name('vmware.log')
             status['log_hint'] = recent_tools(log, time.time() - 300)
+        from . import network
+        status['network'] = network.inspect(target.vmx)
         status['power_history'] = history.inspect(target.vmx)
         status['catalog'] = catalog.inspect(target.vmx)
         if isinstance(status['snapshots'], int) and status['catalog'].get('count', status['snapshots']) != status['snapshots']:

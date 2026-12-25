@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.8.5 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 0.9.0 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 一次配置
 
@@ -65,6 +65,8 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `apply` | `vm, action, request_id` | 只在策略允许至少一种动作时注册；每个请求最多派发一次 |
 | `guest_ping` | `vm, transport_only?` | 无需密码。默认检查已开启的 R/C/J 会话，`transport_only=true` 仅连接并核验宿主串口端点，不发送数据。不要在 U 登记或其他作业期间占用管道 |
 | `guest_panel` | `vm` | 可选的来宾内 Sysprep 窗口核验，不截屏，不回传窗口文字 |
+
+`probe.network` 仅报告 VMX 中显式配置的网卡槽位、模式和开机连接设置；不读取来宾网络、不连接外网，不返回 MAC、IP 或网络名。`configuration_only` 不是实时在线状态，`unspecified` 不是断网。即使所有网卡都是 NAT，也不能据此证明与宿主或局域网隔离。配置缺损或读取时发生变化时返回 `unverified`。
 
 `probe.power_history` 最多检查当前及连续三个轮转日志各自末尾 512 KiB，按从旧到新的顺序列出每段最后八个固定事件类别，不输出原文或时间。`sleep_s1`、`wake_s1` 表示出现相应电源标记，并不证明睡眠原因；`guest_request` 不等于关机。日志变动、缺失和截断会影响证据，任何历史标记均不授予操作权限。
 

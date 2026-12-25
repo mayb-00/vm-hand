@@ -5,6 +5,43 @@ using System.Text;
 
 namespace VmHand.Operator {
     internal static class Checks {
+        sealed class Fake : ITransfer {
+            internal string fault,trace="",name;
+            byte[] payload;
+            public bool Exists(string path) {
+                LocalStore.Check(System.Text.RegularExpressions.Regex.IsMatch(path,@"\AC:\\Windows\\Temp\\vmhand-[0-9a-f]{32}\.bin\z"));
+                if (name==null) name=path;
+                LocalStore.Check(path==name);trace+="?";
+                return fault=="busy" || payload!=null;
+            }
+            public void Send(string local,string remote) {
+                LocalStore.Check(remote==name && payload==null);trace+="S";
+                payload=File.ReadAllBytes(local); LocalStore.Check(payload.Length==4096);
+                if (fault=="lost") throw new IOException();
+            }
+            public void Fetch(string remote,string local) {
+                LocalStore.Check(remote==name && !File.Exists(local));trace+="F";
+                if (fault=="corrupt") payload[0]^=1;
+                File.WriteAllBytes(local,payload);
+            }
+            public void Remove(string path) {
+                LocalStore.Check(path==name);trace+="D";
+                if (fault!="kept") payload=null;
+            }
+        }
+        static void Trials(string folder) {
+            foreach (string fault in new string[]{"ok","busy","lost","corrupt","kept"}) {
+                string sub=Path.Combine(folder,fault);Directory.CreateDirectory(sub);
+                var fake=new Fake { fault=fault }; bool complete=false;
+                try { Exchange.Run(fake,sub);complete=true; }
+                catch (InvalidOperationException) { }
+                catch (IOException) { }
+                LocalStore.Check(complete==(fault=="ok"));
+                string trace=fault=="busy" ? "?" : fault=="lost" ? "?S" : fault=="corrupt" ? "?S?F" : "?S?FD?";
+                LocalStore.Check(fake.trace==trace && (Directory.GetFiles(sub).Length==0)==complete);
+                Directory.Delete(sub,true);
+            }
+        }
         static int Main(string[] args) {
             if (args.Length!=1) return 2;
             var observed=new System.Collections.Generic.HashSet<int>();
@@ -18,6 +55,7 @@ namespace VmHand.Operator {
             LocalStore.Check(observed.Count==1548);
             string folder=Path.Combine(Path.GetFullPath(args[0]),"fixture-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
+            Trials(folder);
             string vm=Path.Combine(folder,"fixture.vmx");
             string other=Path.Combine(folder,"other.vmx");
             File.WriteAllText(vm,"synthetic");File.WriteAllText(other,"synthetic");
