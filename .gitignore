@@ -8,6 +8,9 @@
 !/guest/
 !/guest/*.cs
 !/guest/*.ps1
+!/operator/
+!/operator/*.cs
+!/operator/*.ps1
 !/tests/
 !/tests/*.py
 !/docs/

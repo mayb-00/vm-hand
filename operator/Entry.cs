@@ -1,0 +1,81 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace VmHand.Operator {
+    internal static class Entry {
+        static int Enroll(Workstation api,LocalStore store,string target) {
+            LocalStore.Check(!store.Exists());
+            var box=new PasswordBox { MaxLength=256, Height=36, FontSize=18, Padding=new Thickness(6), Margin=new Thickness(0,6,0,14) };
+            var main=new Window { Title="VM Hand · 本机授权", Width=550, SizeToContent=SizeToContent.Height,
+                WindowStartupLocation=WindowStartupLocation.CenterScreen, ResizeMode=ResizeMode.NoResize,
+                FontFamily=new FontFamily("Microsoft YaHei UI"), FontSize=14, Background=Brushes.White };
+            var panel=new StackPanel { Margin=new Thickness(24) };
+            main.Content=panel;
+            panel.Children.Add(new TextBlock { Text="VMware 虚拟机加密密码", FontSize=21, FontWeight=FontWeights.SemiBold });
+            panel.Children.Add(new TextBlock { Text=target, TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,8,0,12) });
+            panel.Children.Add(new TextBlock { Text="仅输入这台虚拟机的 VMware 加密密码。\n请勿填写微软邮箱密码、Windows 登录密码或 PIN。", TextWrapping=TextWrapping.Wrap });
+            panel.Children.Add(box);
+            var hint=new TextBlock { Text="仅验证一次电源状态。成功后使用当前 Windows 用户的 DPAPI 加密保存，供此虚拟机后续只读查询。可通过本机工具撤销。", TextWrapping=TextWrapping.Wrap };
+            panel.Children.Add(hint);
+            var row=new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(0,20,0,0) };
+            var exit=new Button { Content="取消", IsCancel=true, Width=88, Height=34 };
+            var save=new Button { Content="验证并加密保存", Width=148, Height=34, Margin=new Thickness(10,0,0,0) };
+            row.Children.Add(exit); row.Children.Add(save); panel.Children.Add(row);
+            int result=10;
+            var timer=new DispatcherTimer { Interval=TimeSpan.FromMinutes(10) };
+            timer.Tick+=delegate { main.Close(); };
+            main.ContentRendered+=delegate { box.Focus(); timer.Start(); };
+            save.Click+=delegate {
+                if (!save.IsEnabled) return;
+                timer.Stop(); save.IsEnabled=false; box.IsEnabled=false; exit.Content="关闭";
+                byte[] secret=null;
+                try {
+                    result=11;
+                    using (var secure=box.SecurePassword) { box.Clear(); secret=LocalStore.Encode(secure); }
+                    api.Power(secret);
+                    result=12;
+                    store.Save(secret);
+                    result=0;
+                    hint.Text="已验证电源状态并加密保存，已回读核对。可以关闭此窗口。";
+                } catch {
+                    hint.Text=result==12 ? "保存或回读未确认，请关闭窗口，不要重复提交。" : "没有完成电源状态验证，未保存密码。请关闭窗口。";
+                } finally {
+                    if (secret!=null) Array.Clear(secret,0,secret.Length);
+                    box.Clear(); timer.Interval=TimeSpan.FromSeconds(15); timer.Start();
+                }
+            };
+            main.Closed+=delegate { box.Clear(); timer.Stop(); };
+            main.ShowDialog(); return result;
+        }
+        [STAThread] static int Main(string[] args) {
+            try {
+                if (args.Length!=5) return 2;
+                string verb=args[0],path=args[1],root=args[2];
+                if (verb=="forget") {
+                    var old=new LocalStore(root,path,false);
+                    if (MessageBox.Show("删除本机保存的 VMware 凭据？不会更改虚拟机密码。\n"+path,"VM Hand · 撤销",
+                        MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
+                    old.Forget(); return 0;
+                }
+                if (verb!="enroll" && verb!="power" && verb!="host-check") return 2;
+                using (var api = new Workstation(args[3],args[4],path)) {
+                    if (verb=="host-check") return 0;
+                    var store=new LocalStore(root,path,verb=="enroll");
+                    if (verb=="enroll") return Enroll(api,store,path);
+                    byte[] clear=store.Read();
+                    try {
+                        int power=api.Power(clear);
+                        if ((power&8)!=0) return 21;
+                        if ((power&2)!=0) return 22;
+                        if ((power&32)!=0) return 23;
+                        return 24;
+                    } finally { Array.Clear(clear,0,clear.Length); }
+                }
+            } catch { return 3; }
+        }
+    }
+}

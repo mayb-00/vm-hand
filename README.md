@@ -24,6 +24,8 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 可选：在 Windows x64 上运行 `& $hand --config $cfg provider-check`，只用短时独立进程核验厂商库签名并连接本地 Workstation VIX 提供程序。不会打开或枚举虚拟机，不接受凭据，也不作为 MCP 工具。`local_host_only` 只证明能建立宿主连接，不等于解锁加密虚拟机、取得快照权限或登录来宾。
 
+独立的 [Windows 本机凭据实验工具](docs/credentials.md) 可在操作者确认后为指定 VMX 单独加密保存 VMware 加密密码，用于本地只读电源查询。它不属于 MCP，没有取回明文的接口，也不收集邮箱密码或 PIN。
+
 ## 接入模型
 
 在支持本地 MCP stdio 的客户端添加以下服务。不同客户端外层配置名可能不同，均使用绝对路径。不要填写密码、令牌或真实账号。
