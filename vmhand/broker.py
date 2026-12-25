@@ -3,7 +3,7 @@ import subprocess
 import threading
 import time
 
-from . import baseline
+from . import baseline, workspace
 from .policy import BROKER_ACTIONS, Denied, TOKEN, checked_path, digest, require
 from .setup import verify_publisher
 from .workstation import parse_list
@@ -53,11 +53,43 @@ def observe_window(child, backend, vm):
         return vitals.observe(link, 900, available_mib, guard)
 
 
+def exchange(backend, vm, action, token, app, dll):
+    from contextlib import ExitStack
+    from .engine import Engine
+    import os
+    policy = backend.policy
+    _, verb, source, copy = workspace.prepare(Engine(policy, backend), vm, action, token)
+    cfg = vm.broker
+    ticket = cfg.vault / ('permit-' + token)
+    spent = ticket.with_suffix('.spent')
+    require(ticket.is_file() and not os.path.lexists(spent), 'operator_ticket_required')
+    with ExitStack() as stack:
+        stdin = stack.enter_context(source.open('rb')) if action == 'workspace_push' else subprocess.DEVNULL
+        stdout = stack.enter_context(copy.open('xb')) if action == 'workspace_pull' else subprocess.DEVNULL
+        policy.current()
+        child = subprocess.Popen([app, verb, vm.vmx, cfg.vault, dll, cfg.vix_hash, token], cwd=app.parent,
+                                 stdin=stdin, stdout=stdout, stderr=subprocess.DEVNULL, close_fds=True, shell=False)
+        try:
+            code = child.wait(timeout=200)
+        except subprocess.TimeoutExpired:
+            raise Denied('operator_pending') from None
+        require(code == 51 + workspace.STEPS.index(action) and spent.is_file() and not ticket.exists(),
+                'workspace_unconfirmed')
+        if action == 'workspace_pull':
+            os.fsync(stdout.fileno())
+    review(backend, vm, action)
+    _, sha = workspace.verify(policy, vm, cfg.workspace, returned=action != 'workspace_push')
+    require(sha == cfg.workspace_hash, 'workspace_mismatch')
+
+
 def run(backend, vm, action='tools_trial', request_id=None):
     window = action == 'tools_window'
     _, library = review(backend, vm, action)
     verify_publisher(library)
     app, dll = review(backend, vm, action)
+    if action in workspace.STEPS:
+        require(isinstance(request_id, str) and TOKEN.fullmatch(request_id), 'invalid_request_id')
+        return exchange(backend, vm, action, request_id, app, dll)
     verb = {'tools_window': 'guest-window', 'tools_trial': 'guest-trial',
             'tools_transfer': 'guest-transfer', 'tools_form': 'guest-form'}[action]
     args = [app, verb, vm.vmx, vm.broker.vault, dll, vm.broker.vix_hash]

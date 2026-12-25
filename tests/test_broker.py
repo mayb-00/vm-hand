@@ -140,6 +140,73 @@ baseline = 2
             self.process.assert_not_called()
         self.assertEqual(self.engine.call('issue')['reason'], 'unknown_tool')
 
+    def prepare_workspace(self):
+        from vmhand import workspace
+        folder = self.cfg.parent/'input'
+        (folder/'code').mkdir(parents=True)
+        (folder/'code'/'sample.txt').write_bytes(b'private fixture data')
+        (folder/'input.bin').write_bytes(bytes(range(256))*600)
+        info = workspace.stage(self.engine, 'test', 'project01', folder)
+        self.assertEqual(info['files'], 2)
+        with self.assertRaisesRegex(Denied, 'workspace_conflict'):
+            workspace.stage(self.engine, 'test', 'project01', folder)
+        text = self.text.replace('"tools_trial"','"workspace_push","workspace_pull","workspace_clear"')
+        text += 'ticket=true\nworkspace="project01"\nworkspace_hash="'+info['sha256']+'"\n'
+        self.cfg.write_text(text, encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        self.archive = None
+
+    def workspace_action(self, step, corrupt=False):
+        from vmhand import workspace
+        action = 'workspace_'+step
+        token = 'project01-'+step
+        issue = runpy.run_path(str(Path(__file__).resolve().parents[1]/'operator/issue.py'))['issue']
+        with patch.dict(issue.__globals__, verify_publisher=lambda _: None):
+            issue(self.engine,'test',action,token)
+        def execute(args,**kwargs):
+            self.assertEqual(args[-1],token)
+            self.assertTrue(args[1].startswith('workspace-'+step+':project01:'))
+            ticket = self.engine.policy.target('test').broker.vault/('permit-'+token)
+            self.assertEqual(ticket.read_text().splitlines()[2],args[1])
+            ticket.rename(ticket.with_suffix('.spent'))
+            if step=='push':
+                self.archive=kwargs['stdin'].read()
+            elif step=='pull':
+                kwargs['stdout'].write(self.archive+(b'!' if corrupt else b''))
+                kwargs['stdout'].flush()
+            self.process.return_value.wait.return_value=51+workspace.STEPS.index(action)
+            return self.process.return_value
+        self.process.side_effect=execute
+        return self.engine.call('apply', vm='test', action=action, request_id=token)
+
+    def test_workspace_persistent_archive_and_recovery(self):
+        self.prepare_workspace()
+        self.assertFalse(self.engine.call('plan', vm='test',action='workspace_pull')['ok'])
+        wrong = self.engine.call('apply',vm='test',action='workspace_push',request_id='foreign01-push')
+        self.assertEqual(wrong['reason'],'workspace_request_mismatch')
+        self.process.assert_not_called()
+        for step in ('push','pull','clear'):
+            result = self.workspace_action(step)
+            self.assertTrue(result['ok'], result)
+            self.assertNotIn('sample.txt', str(result))
+        self.assertEqual(self.process.call_count,3)
+        self.assertEqual(self.engine.guide('test','workspace_clear')['next_call']['tool'],'receipt')
+        self.cfg.write_text(self.text,encoding='utf8')
+        reader = Engine(load(self.cfg))
+        result = reader.job_result('test','project01-pull')
+        self.assertEqual(result['archive_bytes'],len(self.archive))
+        self.assertEqual(result['files'],2)
+        self.assertEqual(reader.guide('test','recover','project01-pull')['next_call']['tool'],'job_result')
+
+    def test_corrupted_pull_blocks_deletion(self):
+        self.prepare_workspace()
+        self.assertTrue(self.workspace_action('push')['ok'])
+        result = self.workspace_action('pull',corrupt=True)
+        self.assertTrue(result['held'])
+        self.assertEqual(result['reason'],'workspace_mismatch')
+        self.assertFalse(self.engine.call('plan',vm='test',action='workspace_clear')['ok'])
+        self.assertEqual(self.process.call_count,2)
+
     def test_private_form_rejects_generic_trial_success(self):
         cfg = self.text.replace('tools_trial', 'tools_form')
         self.cfg.write_text(cfg+'ticket=true\n', encoding='utf8')

@@ -35,6 +35,10 @@ def main():
         snapshot = commands.add_parser(cmd_name)
         snapshot.add_argument('vm')
         snapshot.add_argument('node', type=int)
+    stage = commands.add_parser('workspace-stage', allow_abbrev=False)
+    stage.add_argument('vm')
+    stage.add_argument('key')
+    stage.add_argument('folder', type=Path)
     commands.add_parser('provider-check', help='Check only local VIX host connectivity; no VM or guest access')
     init = commands.add_parser('init', help='Create a new read-only local policy for a signed installation')
     init.add_argument('--workstation', type=Path, required=True)
@@ -67,7 +71,16 @@ def main():
         from .server import server
         server(engine).run(transport='stdio')
         return 0
-    if tool == 'baseline-record':
+    if tool == 'workspace-stage':
+        from .workspace import stage
+        from .policy import Denied
+        try:
+            result = dict(ok=True, **stage(engine, args['vm'], args['key'], args['folder']))
+        except Denied as error:
+            result = dict(ok=False, reason=str(error))
+        except Exception:
+            result = dict(ok=False, reason='workspace_unavailable')
+    elif tool == 'baseline-record':
         from .baseline import record
         from .policy import Denied
         try:

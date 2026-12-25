@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0rc6 候选版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0.dev7 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 从源码构建 Windows 操作包
 
@@ -34,6 +34,8 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 需要无人值守的单次冷启动、非交互文件核验、正常关机，可使用[操作者闭环](docs/operations.md)。这与开放任意命令或给模型签发凭据的权限不同。
 
+要在多次调用间保留真实项目文件，可使用[项目工作包](docs/jobs.md#项目工作包)。通过独立的 `workspace_push`、`workspace_pull`、`workspace_clear` 传入、回收和清理归档；无需登录交互桌面。
+
 ## 接入模型
 
 在支持本地 MCP stdio 的客户端添加以下服务。不同客户端外层配置名可能不同，均使用绝对路径。不要填写密码、令牌或真实账号。
@@ -51,7 +53,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 可以先对模型说：**“检查 lab 是否正在运行，说明哪些操作受限，不要启动它。”**
 
-`guide(vm="lab", goal="running")` 区分已运行、冷启动、恢复挂起和权限不足。`next_call` 至多包含一个只读工具及参数，不会建议直接写入。目标可选 `running`、`off`、`suspended`、`panel`、`file_trial`、`file_sample`、`tools_trial`、`tools_window`、`tools_transfer`、`tools_form`、`link_up`、`link_down` 或 `checkpoint`。网卡目标还会说明反向操作是否获准（`reverse_allowed`），并不自动执行。多项操作后可用 `reconcile(vm="lab", request_ids=["example01", "example02"])` 一次核查原始回执，不接触来宾。断线时指定 `goal="recover"` 和原 `request_id`，不换号。`status=observed` 只描述电源，不代表工作环境就绪。
+`guide(vm="lab", goal="running")` 区分已运行、冷启动、恢复挂起和权限不足。`next_call` 至多包含一个只读工具及参数，不会建议直接写入。目标可选 `running`、`off`、`suspended`、`panel`、`file_trial`、`file_sample`、`tools_trial`、`tools_window`、`tools_transfer`、`tools_form`、`workspace_push`、`workspace_pull`、`workspace_clear`、`link_up`、`link_down` 或 `checkpoint`。网卡目标还会说明反向操作是否获准（`reverse_allowed`），并不自动执行。多项操作后可用 `reconcile(vm="lab", request_ids=["example01", "example02"])` 一次核查原始回执，不接触来宾。断线时指定 `goal="recover"` 和原 `request_id`，不换号。`status=observed` 只描述电源，不代表工作环境就绪。
 
 ```powershell
 & $hand --config $cfg guide lab running

@@ -12,7 +12,7 @@ namespace VmHand.Operator {
                 Regex.IsMatch(verb,@"\Acold-restore:[a-f0-9]{64}:[a-z][a-z0-9_-]{7,47}:[a-z][a-z0-9_-]{7,47}\z");
             bool power=verb=="tools-ready" || verb=="soft-shutdown";
             LocalStore.Check(Regex.IsMatch(request,@"\A[a-z][a-z0-9_-]{7,47}\z") &&
-                (cold || power || verb=="guest-window" || verb=="guest-trial" || verb=="guest-transfer"));
+                (cold || power || Workspace.Valid(verb,request) || verb=="guest-window" || verb=="guest-trial" || verb=="guest-transfer"));
             // Validates the directory ACL, ownership and fixed disk before opening the ticket.
             var machine=new LocalStore(root,vmx,false);
             LocalStore.Check(machine.Exists() && (cold || power || new LocalStore(root,vmx,false,true).Exists()));

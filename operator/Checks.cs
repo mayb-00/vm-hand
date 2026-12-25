@@ -37,7 +37,45 @@ namespace VmHand.Operator {
                 if (fault!="kept") payload=null;
             }
         }
+        sealed class Archive : IWorkspace {
+            internal byte[] data;
+            internal string name;
+            internal long overrideSize;
+            internal int removed;
+            public bool Exists(string path) {
+                if (name==null) name=path;
+                LocalStore.Check(name==path && path.StartsWith(@"C:\Windows\Temp\vmhand-project01-") && path.EndsWith(".zip"));
+                return data!=null;
+            }
+            public long Size(string path) { LocalStore.Check(Exists(path));return overrideSize>0 ? overrideSize : data.Length; }
+            public void Send(string local,string remote) { LocalStore.Check(!Exists(remote));data=File.ReadAllBytes(local); }
+            public void Fetch(string remote,string local) { LocalStore.Check(Exists(remote));File.WriteAllBytes(local,data); }
+            public void Remove(string path) { LocalStore.Check(Exists(path));removed++;data=null; }
+        }
+        static void TestWorkspace(string folder) {
+            byte[] bytes=new byte[131073];new Random(7).NextBytes(bytes);
+            string sample=Path.Combine(folder,"sample");File.WriteAllBytes(sample,bytes);
+            string suffix=":project01:"+LocalStore.Hash(sample);File.Delete(sample);
+            var api=new Archive();
+            foreach (string step in new string[]{"push","conflict","huge","corrupt","pull","clear"}) {
+                string sub=Path.Combine(folder,"archive-"+step);Directory.CreateDirectory(sub);
+                string verb="workspace-"+(step=="conflict" ? "push" : step=="huge" || step=="corrupt" ? "clear" : step)+suffix;
+                LocalStore.Check(!Workspace.Valid(verb,"different01-"+step));
+                int code=0;var output=new MemoryStream();
+                if (step=="huge") api.overrideSize=Workspace.Limit+1;
+                if (step=="corrupt") api.data[0]^=1;
+                try { code=Workspace.Exchange(api,sub,verb,new MemoryStream(bytes),output); }
+                catch (InvalidOperationException) { }
+                if (step=="corrupt") api.data[0]^=1;
+                api.overrideSize=0;
+                LocalStore.Check(code==(step=="push" ? 51 : step=="pull" ? 52 : step=="clear" ? 53 : 0));
+                LocalStore.Check(api.removed==(step=="clear" ? 1 : 0));
+                if (step=="pull") LocalStore.Check(Convert.ToBase64String(bytes)==Convert.ToBase64String(output.ToArray()));
+                Directory.Delete(sub,true);
+            }
+        }
         static void Trials(string folder) {
+            TestWorkspace(folder);
             foreach (string fault in new string[]{"ok","timeout","replaced","corrupt"}) {
                 string sub=Path.Combine(folder,"exe-"+fault);Directory.CreateDirectory(sub);
                 var fake=new Fake { fault=fault,program=true };int result=0;

@@ -5,9 +5,9 @@ from typing import Any, Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-Action = Literal['start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'link_up', 'link_down']
+Action = Literal['start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'workspace_push', 'workspace_pull', 'workspace_clear', 'link_up', 'link_down']
 Goal = Literal['running', 'off', 'suspended']
-Intent = Literal['running', 'off', 'suspended', 'panel', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'link_up', 'link_down', 'checkpoint', 'recover']
+Intent = Literal['running', 'off', 'suspended', 'panel', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'workspace_push', 'workspace_pull', 'workspace_clear', 'link_up', 'link_down', 'checkpoint', 'recover']
 
 
 def server(engine):
@@ -67,12 +67,12 @@ def server(engine):
         """Compare two verified offline checkpoint request IDs. Never authorizes or performs a restore."""
         return await to_thread(engine.call, 'restore_review', vm=vm, anchor=anchor, safety=safety)
 
-    if any(t.pipe for t in engine.policy.targets.values()):
-        @app.tool(annotations=read)
-        async def job_result(vm: str, request_id: str, cross_check: bool = False) -> dict[str, Any]:
-            """Verify a prior trial. Set cross_check to require both local and live guest copies. Never reruns."""
-            return await to_thread(engine.call, 'job_result', vm=vm, request_id=request_id, cross_check=cross_check)
+    @app.tool(annotations=read)
+    async def job_result(vm: str, request_id: str, cross_check: bool = False) -> dict[str, Any]:
+        """Verify collected workspace archives locally. For J trials cross_check requires both copies. Never reruns."""
+        return await to_thread(engine.call, 'job_result', vm=vm, request_id=request_id, cross_check=cross_check)
 
+    if any(t.pipe for t in engine.policy.targets.values()):
         @app.tool(annotations=read)
         async def guest_status(vm: str) -> dict[str, Any]:
             """Only for S mode. Read timer, active console input desktop and network flags. No credentials or internet probe."""

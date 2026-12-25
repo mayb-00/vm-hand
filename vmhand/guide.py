@@ -1,5 +1,5 @@
 """Goal-level navigation. Never creates grants, dispatches actions or invents new IDs."""
-from .policy import BROKER_ACTIONS, Denied, require
+from .policy import BROKER_ACTIONS, WORKSPACE_ACTIONS, Denied, require
 
 GOALS = ('running', 'off', 'suspended', 'panel', 'file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down', 'checkpoint', 'recover')
 
@@ -22,6 +22,8 @@ def suggest(engine, vm, goal, request_id=None):
         except Denied as exc:
             return step('review', str(exc))
         result['receipt'] = prior
+        if prior['action'] == 'workspace_pull' and prior['stage'] == 'verified':
+            return step('review' if prior['held'] else 'check', 'verify_local_archive', 'job_result', request_id=request_id)
         if prior['action'] in ('file_trial', 'file_sample') and target.pipe and prior['stage'] in ('verified', 'dispatched', 'unconfirmed'):
             return step('review' if prior['held'] else 'check', 'verify_result_only', 'job_result', request_id=request_id)
         if prior['held'] or prior['stage'] != 'verified':
@@ -74,6 +76,12 @@ def suggest(engine, vm, goal, request_id=None):
     if action in ('link_up', 'link_down'):
         result['prerequisite'] = 'exclusive_desktop_and_single_nat'
         result['reverse_allowed'] = ('link_up' if action == 'link_down' else 'link_down') in target.actions
+    if action in WORKSPACE_ACTIONS:
+        from .workspace import request
+        result['prerequisite'] = 'staged_archive_and_operator_ticket'
+        result['request_id'] = request(target.broker.workspace, action)
+        if engine.paths(vm, result['request_id'])[0].exists():
+            return step('check', 'read_original_receipt', 'receipt', request_id=result['request_id'])
     if action == 'file_sample':
         result['prerequisite'] = 'registered_sample_and_guest_job_session'
     if action in ('file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down') and power != 'running':

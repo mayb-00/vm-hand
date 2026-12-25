@@ -5,6 +5,7 @@ from pathlib import Path
 import time
 
 from vmhand.engine import Engine
+from vmhand import workspace
 from vmhand.policy import checked_path, digest, load, require
 from vmhand.setup import verify_publisher
 
@@ -13,7 +14,7 @@ VERBS = {'tools_trial': 'guest-trial', 'tools_window': 'guest-window', 'tools_tr
 
 
 def issue(engine, vm, action, request_id):
-    require(action in VERBS, 'invalid_trial')
+    require(action in VERBS or action in workspace.STEPS, 'invalid_trial')
     target = engine.policy.target(vm)
     cfg = target.broker
     require(cfg and cfg.ticket and action in target.actions, 'ticket_not_enabled')
@@ -29,7 +30,8 @@ def issue(engine, vm, action, request_id):
     engine.policy.current()
     require(before == digest(target.vmx) and digest(cfg.helper) == cfg.helper_hash and
             digest(library) == cfg.vix_hash, 'identity_changed')
-    fields = ['VH-ONCE-1', request_id, VERBS[action], str(target.vmx), before, cfg.helper_hash,
+    verb = workspace.prepare(engine, target, action, request_id)[1] if action in workspace.STEPS else VERBS[action]
+    fields = ['VH-ONCE-1', request_id, verb, str(target.vmx), before, cfg.helper_hash,
               cfg.vix_hash, str(int(time.time())), '']
     data = '\n'.join(fields).encode('utf-8')
     require(len(data) <= 4096 and data.count(b'\n') == 8, 'invalid_target')
@@ -44,7 +46,7 @@ def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('vm')
-    parser.add_argument('action', choices=tuple(VERBS))
+    parser.add_argument('action', choices=(*VERBS, *workspace.STEPS))
     parser.add_argument('request_id')
     args = parser.parse_args()
     try:

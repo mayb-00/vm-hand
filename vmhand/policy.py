@@ -8,7 +8,8 @@ import tomllib
 
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
-BROKER_ACTIONS = ('tools_trial', 'tools_window', 'tools_transfer', 'tools_form')
+WORKSPACE_ACTIONS = ('workspace_push', 'workspace_pull', 'workspace_clear')
+BROKER_ACTIONS = ('tools_trial', 'tools_window', 'tools_transfer', 'tools_form', *WORKSPACE_ACTIONS)
 ACTIONS = ('start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down')
 
 
@@ -45,6 +46,8 @@ class Broker:
     vix_hash: str
     baseline: int
     ticket: bool = False
+    workspace: str | None = None
+    workspace_hash: str | None = None
 
 
 @dataclass(frozen=True)
@@ -121,7 +124,14 @@ def load(path):
         require('tools_window' not in acts or pipe is not None)
         if 'broker' in spec:
             b = spec['broker']
-            require(isinstance(b, dict) and set(b) - {'ticket'} == {'helper', 'vault', 'helper_hash', 'vix_hash', 'baseline'})
+            required = {'helper', 'vault', 'helper_hash', 'vix_hash', 'baseline'}
+            require(isinstance(b, dict))
+            if set(WORKSPACE_ACTIONS).intersection(acts):
+                required.update(('workspace', 'workspace_hash'))
+                key, sha = b.get('workspace'), b.get('workspace_hash')
+                require(b.get('ticket') is True and isinstance(key, str) and TOKEN.fullmatch(key) and
+                        len(key) <= 40 and isinstance(sha, str) and re.fullmatch('[a-f0-9]{64}', sha))
+            require(set(b) - {'ticket'} == required)
             require(type(b.get('ticket', False)) is bool)
             require('tools_form' not in acts or not b.get('ticket'), 'form_requires_confirmation')
             helper = checked_path(b['helper'])
@@ -131,7 +141,8 @@ def load(path):
             require(all(not vault.is_relative_to(d) and not d.is_relative_to(vault)
                         for d in (root, vmx.parent, state, helper.parent)))
             require(not helper.is_relative_to(vmx.parent) and not helper.is_relative_to(state))
-            broker = Broker(helper, vault, b['helper_hash'], b['vix_hash'], b['baseline'], b.get('ticket', False))
+            broker = Broker(helper, vault, b['helper_hash'], b['vix_hash'], b['baseline'], b.get('ticket', False),
+                            b.get('workspace'), b.get('workspace_hash'))
         sample = None
         require(('sample' in spec) == ('file_sample' in acts))
         if 'sample' in spec:

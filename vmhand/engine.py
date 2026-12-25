@@ -4,7 +4,7 @@ import json
 import os
 import time
 
-from . import catalog, history, recovery, saved, vitals
+from . import catalog, history, recovery, saved, vitals, workspace
 from .policy import ACTIONS, BROKER_ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
@@ -12,6 +12,8 @@ GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verifie
          'file_sample': 'registered_sample_verified',
          'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified',
          'tools_transfer': 'tools_file_roundtrip_verified', 'tools_form': 'private_form_verified',
+         'workspace_push': 'archive_published', 'workspace_pull': 'archive_collected',
+         'workspace_clear': 'collected_archive_removed',
          'link_up': 'adapter_connected', 'link_down': 'adapter_disconnected'}
 BOOT = ('start', 'desktop_start', 'resume')
 PRE = {'start': 'off', 'desktop_start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
@@ -173,6 +175,11 @@ class Engine:
         self.policy.current()
         target = self.policy.target(vm)
         prior = self.receipt(vm, request_id)
+        if prior['action'] == 'workspace_pull':
+            require(not cross_check and prior['stage'] == 'verified' and prior['scope'] == 'bound'
+                    and request_id.endswith('-pull'), 'no_job_result')
+            summary, _ = workspace.verify(self.policy, target, request_id[:-5], returned=True)
+            return dict(**prior, **summary, source='local', verified=True)
         require(prior['action'] in ('file_trial', 'file_sample') and prior['stage'] in ('dispatched', 'unconfirmed', 'verified'),
                 'no_job_result')
         record = TrialRecord(self.policy, target, request_id, sample=prior['action'] == 'file_sample')
@@ -236,7 +243,8 @@ class Engine:
                 require(status['host_available_mib'] >= 3072, 'low_memory')
                 self.backend.guest_transport(target)
         expected = GUEST.get(action, POST[action])
-        return dict(vm=vm, action=action, expect=expected, start_window_seconds=120 if action in BOOT else 0)
+        extra = workspace.prepare(self, target, action)[0] if action in workspace.STEPS else {}
+        return dict(vm=vm, action=action, expect=expected, start_window_seconds=120 if action in BOOT else 0, **extra)
 
     def baseline_check(self, vm, node):
         from .baseline import review
@@ -330,7 +338,9 @@ class Engine:
             row = self.receipt(vm, request_id)
             require(row['action'] == action, 'request_conflict')
             return dict(row, replayed=False, prior=True)
-        self.plan(vm, action)
+        plan = self.plan(vm, action)
+        if action in workspace.STEPS:
+            require(request_id == plan['request_id'], 'workspace_request_mismatch')
         target = self.policy.target(vm)
         try:
             lock = hold.open('x', encoding='ascii')
