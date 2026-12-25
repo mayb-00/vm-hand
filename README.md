@@ -38,6 +38,8 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 要在多次调用间保留真实项目文件，可使用[项目工作包](docs/jobs.md#项目工作包)。通过独立的 `workspace_push`、`workspace_pull`、`workspace_clear` 传入、回收和清理归档；文件操作无需登录交互桌面。另行授权的 `workspace_run` 可在已登录的普通交互环境中执行经审核归档内的 `Experiment.exe`，取回报告并独立校验。无需使用已登录桌面时，另有 `workspace_batch`：以同一来宾身份降低权限，显式使用新建的独立桌面。可先单独授权 `tools_batch_form` 检查该路径。批处理不解锁 Windows，也不是交互任务的自动降级。执行不是文件传输的一部分。需要一次完成桌面线索检查、部署、回收、运行、报告验证和清理时，可用 `operator/project.py`，默认仅预检。
 
+从已关机的实验机开始，可使用 `operator/cycle.py --experiment` 走完整的九步流程，验证独立预期结果后才清理和关机。需要操作另一个 Win32 进程时，参见[非视觉应用示例](docs/jobs.md#非视觉操作单独的-win32-应用)。
+
 ## 接入模型
 
 在支持本地 MCP stdio 的客户端添加以下服务。不同客户端外层配置名可能不同，均使用绝对路径。不要填写密码、令牌或真实账号。

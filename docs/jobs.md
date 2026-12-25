@@ -61,6 +61,12 @@ python -I operator/cycle.py --config <策略绝对路径> lab project01 --experi
 
 第一行只预检。第二行仅一次：启动并等待当轮 Tools，查看控制台状态与进程计数，传入、回收比对、运行、校验报告，再查控制台、清理、正常关机并核对九份回执。仅当两次检查均未见控制台用户且报告摘要匹配时才继续清理和关机。校验不符时停止并保留现场；不要重新运行同一实验。`job_result` 返回获准项目的报告摘要、长度、退出状态，不返回内容。报告不可包含凭据。`.cycle` 记录用于本地审查；`.stop` 与普通冷启动验收相同。不会自动恢复快照。
 
+### 非视觉操作单独的 Win32 应用
+
+`guest/NativeSurface.cs` 是供已审查项目编译使用的来宾端 C# 接口。它只启动同一受审查目录中的单个指定 EXE，固定其 SHA-256 和进程句柄，要求同一非交互窗口站和独立桌面，不接管既有窗口。`WaitWindow` 核验唯一顶层窗口类和标题；`ControlIds` 列出指定原生类的直接子控件 ID，不返回窗口标题或字段值。`FillEmpty` 仅支持空的非密码、非只读 Edit；`Select` 要求未选中的自动复选框；`Invoke` 要求精确 ID、按钮样式和文字；`ReadLabel` / `WaitLabel` 只读指定文本型 Static。`CloseAndVerify` 请求正常关闭并核对退出码；`Dispose` 不强杀。重复 ID、窗口替换、模态遮挡、禁用、控件身份或状态不符时拒绝。只用于操作者已审核的无破坏性语义；不要把许可、删除、密码、安全提示或未保存内容的处理交给此接口。它不是通用 UIA 浏览器。
+
+`powershell -NoProfile -File guest/surface.ps1 -Output <全新目录>` 只编译一个完整示例工作包。审查 `SurfaceDemo.cs` 和 `SurfaceCheck.cs`，使用 `workspace-stage` 打包后走上面的冷启动实验。示例在另一个进程输入 `Orchid 42`，启用大写并执行，回读后正常关闭，报告固定为 ASCII `ORCHID 42` 加一个 LF。`-Fixture` 是独立的非管理员本地自测构建，在临时非输入桌面上测试相同控件及反例，不能作为来宾交付包。
+
 ## 传入已登记样本
 
 `file_sample` 复用 J 会话和固定文件工作程序，另行授权。输入只允许操作者选定的非敏感二进制样本（1～65536 字节）；不接收模型指定的路径或内容。使用完全独立的本地目录，把文件命名为 `VMHAND-SAMPLE.bin`。先核验内容并用 `Get-FileHash` 取得 SHA-256，转为小写。在已有的 `[vm.lab]` 内授予 `actions = ["file_sample"]`，另加：

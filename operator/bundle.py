@@ -13,7 +13,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 DOCUMENTS = ('README.md', 'examples/lab.toml', 'docs/credentials.md', 'docs/design.md',
              'docs/desktop.md', 'docs/jobs.md', 'docs/operations.md', 'docs/panel.md', 'docs/recovery.md')
-OPERATORS = ('operator/project.py', 'operator/cycle.py', 'operator/cold.py', 'operator/restore.py', 'operator/identity.py', 'operator/issue.py')
+OPERATORS = ('guest/NativeSurface.cs', 'guest/SurfaceCheck.cs', 'guest/SurfaceDemo.cs', 'guest/surface.ps1',
+             'operator/project.py', 'operator/cycle.py', 'operator/cold.py', 'operator/restore.py', 'operator/identity.py', 'operator/issue.py')
 BINARIES = ('operator/VMHand.Local.exe', 'guest/VMHAND.ISO')
 
 

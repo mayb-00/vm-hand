@@ -1,0 +1,177 @@
+// Compile into a reviewed Experiment.exe. No process attachment or host input API.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace VmHand.Sdk {
+    public sealed class NativeSurface : IDisposable {
+        delegate bool Visit(IntPtr h,IntPtr context);
+        [DllImport("user32.dll",SetLastError=true)] static extern bool EnumDesktopWindows(IntPtr desktop,Visit visit,IntPtr context);
+        [DllImport("kernel32.dll")] static extern void SetLastError(uint code);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent,Visit visit,IntPtr context);
+        [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,int mode);
+        [DllImport("user32.dll")] static extern IntPtr GetLastActivePopup(IntPtr h);
+        [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h,out int pid);
+        [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder name,int size);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowLong(IntPtr h,int index);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h,uint message,IntPtr w,IntPtr l,uint flags,uint ms,out IntPtr result);
+        [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint tid);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern IntPtr GetProcessWindowStation();
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h,int index,StringBuilder name,int size,out int needed);
+        [StructLayout(LayoutKind.Sequential)]
+        struct Startup {
+            public int size;public IntPtr reserved,desktop,title;
+            public int x,y,width,height,columns,rows,fill,flags;
+            public short show,reservedSize;public IntPtr extra,input,output,error;
+        }
+        [StructLayout(LayoutKind.Sequential)] struct Child { public IntPtr process,thread;public int pid,tid; }
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool CreateProcess(string image,StringBuilder command,
+            IntPtr processAttributes,IntPtr threadAttributes,bool inherit,uint flags,IntPtr environment,string folder,ref Startup startup,out Child child);
+        [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle,uint ms);
+        [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr handle,out int exit);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+        static readonly IntPtr Zero=IntPtr.Zero;
+        readonly int pid;
+        IntPtr process,root;
+        string rootClass,rootTitle;
+        bool closed;
+        static void Check(bool ok) { if (!ok) throw new InvalidOperationException("Native surface not confirmed"); }
+        static string Name(IntPtr handle) {
+            var buffer=new StringBuilder(80);int needed;
+            Check(GetUserObjectInformation(handle,2,buffer,160,out needed));return buffer.ToString();
+        }
+        public NativeSurface(string file,string expectedHash) {
+            Check(Regex.IsMatch(file,@"\A[A-Za-z0-9_][-A-Za-z0-9_.]{0,70}\.exe\z") && Regex.IsMatch(expectedHash,@"\A[0-9a-f]{64}\z"));
+            using (var who=WindowsIdentity.GetCurrent()) Check(who.IsAuthenticated && !who.IsSystem && !who.IsAnonymous &&
+                !new WindowsPrincipal(who).IsInRole(WindowsBuiltInRole.Administrator));
+            string desk=Name(GetThreadDesktop(GetCurrentThreadId())), station=Name(GetProcessWindowStation());
+            string folder=Path.GetDirectoryName(typeof(NativeSurface).Assembly.Location);
+            string path=Path.Combine(folder,file);
+#if SURFACE_FIXTURE
+            Check(file=="SurfaceDemo.exe");
+#else
+            Check(!Environment.UserInteractive && Regex.IsMatch(desk,@"\AVMHand_[a-f0-9]{32}\z") && station==desk+"_Station");
+#endif
+            Check(!folder.StartsWith(@"\\") && Path.GetFullPath(path)==path && !path.Equals(typeof(NativeSurface).Assembly.Location,StringComparison.OrdinalIgnoreCase));
+            for (var d=new DirectoryInfo(folder);d!=null;d=d.Parent) Check((d.Attributes&FileAttributes.ReparsePoint)==0);
+            Check((File.GetAttributes(path)&FileAttributes.ReparsePoint)==0);
+            using (var pin=File.OpenRead(path)) using (var sha=SHA256.Create()) {
+                Check(pin.Length>0 && pin.Length<=16777216 && BitConverter.ToString(sha.ComputeHash(pin)).Replace("-","").ToLowerInvariant()==expectedHash);
+                var start=new Startup { size=Marshal.SizeOf(typeof(Startup)),desktop=Marshal.StringToHGlobalUni(station+"\\"+desk) };
+                try {
+                    Child child;
+                    Check(CreateProcess(path,new StringBuilder("\""+path+"\""),Zero,Zero,false,0,Zero,folder,ref start,out child));
+                    process=child.process;pid=child.pid;CloseHandle(child.thread);
+                } finally { Marshal.FreeHGlobal(start.desktop); }
+            }
+        }
+        bool Owned(IntPtr h) { int owner;return h!=Zero && GetWindowThreadProcessId(h,out owner)!=0 && owner==pid; }
+        void Live() { Check(!closed && process!=Zero && WaitForSingleObject(process,0)==258); }
+        static string Class(IntPtr h) {
+            var buf=new StringBuilder(128);int length=GetClassName(h,buf,128);Check(length>0 && length<127);return buf.ToString();
+        }
+        static bool Shown(IntPtr h) { return (GetWindowLong(h,-16)&0x10000000)!=0; }
+        IntPtr Send(IntPtr h,uint msg,int w,IntPtr l) {
+            Live();IntPtr result=Zero;
+            Check(Owned(h) && SendMessageTimeout(h,msg,(IntPtr)w,l,msg==16 ? 3u : 0x23u,500,out result)!=Zero);
+            return result;
+        }
+        string Text(IntPtr h) {
+            IntPtr data=Marshal.AllocHGlobal(1026);
+            try {
+                int n=(int)Send(h,13,513,data);
+                Check(n>=0 && n<512 && (int)Send(h,14,0,Zero)==n);
+                return Marshal.PtrToStringUni(data,n);
+            } finally { Marshal.FreeHGlobal(data); }
+        }
+        List<IntPtr> Windows(IntPtr parent) {
+            Live();var list=new List<IntPtr>();
+            Visit visit=delegate(IntPtr h,IntPtr unused) {
+                if (Owned(h) && Shown(h) && (parent==Zero || GetParent(h)==parent)) list.Add(h);
+                return list.Count<=128;
+            };
+            if (parent==Zero) {
+                IntPtr desktop=GetThreadDesktop(GetCurrentThreadId());Check(desktop!=Zero);
+                SetLastError(0);
+                bool enumerated=EnumDesktopWindows(desktop,visit,Zero);
+                Check(enumerated || (Marshal.GetLastWin32Error()==0 && list.Count==0));
+            } else EnumChildWindows(parent,visit,Zero);
+            Check(list.Count<=128);Live();return list;
+        }
+        void Guard() {
+            var wins=Windows(Zero);
+            Check(wins.Count==1 && wins[0]==root && Class(root)==rootClass && GetWindow(root,4)==Zero &&
+                IsWindowEnabled(root) && GetLastActivePopup(root)==root && Text(root)==rootTitle);
+        }
+        public void WaitWindow(string cls,string title,int timeoutMs) {
+            Check(root==Zero && cls.Length>0 && title.Length>0 && timeoutMs>=1 && timeoutMs<=10000);
+            var clock=Stopwatch.StartNew();
+            do {
+                var wins=Windows(Zero);
+                if (wins.Count>0) {
+                    Check(wins.Count==1);root=wins[0];rootClass=cls;rootTitle=title;Guard();return;
+                }
+                Thread.Sleep(40);
+            } while (clock.ElapsedMilliseconds<timeoutMs);
+            throw new TimeoutException();
+        }
+        // No labels, values or window titles are returned by discovery.
+        public int[] ControlIds(string cls) {
+            Check(cls=="Static" || cls=="Button" || cls=="Edit");Guard();var ids=new List<int>();
+            foreach (var h in Windows(root)) if (Class(h)==cls && IsWindowEnabled(h) &&
+                !(cls=="Edit" && (GetWindowLong(h,-16)&32)!=0)) ids.Add(GetDlgCtrlID(h));
+            Guard();return ids.ToArray();
+        }
+        IntPtr Find(int id,string cls) {
+            Guard();Check(id>0 && id<=65535);IntPtr match=Zero;
+            foreach (var h in Windows(root)) if (GetDlgCtrlID(h)==id) { Check(match==Zero);match=h; }
+            Check(match!=Zero && Owned(match) && Class(match)==cls && GetParent(match)==root && IsWindowEnabled(match));
+            return match;
+        }
+        public string ReadLabel(int id) {
+            IntPtr h=Find(id,"Static");Check((GetWindowLong(h,-16)&31)<=2);
+            string value=Text(h);Check(Find(id,"Static")==h && Text(h)==value);return value;
+        }
+        public void FillEmpty(int id,string value) {
+            Check(value.Length>0 && value.Length<=256 && !Regex.IsMatch(value,@"[\x00-\x1f\x7f]"));
+            var h=Find(id,"Edit");
+            for (int pass=0;pass<2;pass++) Check(Find(id,"Edit")==h && (GetWindowLong(h,-16)&0x820)==0 &&
+                Send(h,0xd2,0,Zero)==Zero && Text(h)=="");
+            IntPtr data=Marshal.StringToHGlobalUni(value);
+            try { Check(Send(h,12,0,data)!=Zero); } finally { Marshal.FreeHGlobal(data); }
+            Check(Find(id,"Edit")==h && (GetWindowLong(h,-16)&0x820)==0 && Text(h)==value);
+        }
+        IntPtr Button(int id,string label,bool checkbox) {
+            var h=Find(id,"Button");int kind=GetWindowLong(h,-16)&15;
+            Check(label.Length>0 && (checkbox ? kind==3 : kind==0 || kind==1) && Text(h)==label);return h;
+        }
+        public void Select(int id,string label) {
+            var h=Button(id,label,true);Check(Send(h,0xf0,0,Zero)==Zero && Button(id,label,true)==h);
+            Send(h,0xf5,0,Zero);Check(Button(id,label,true)==h && Send(h,0xf0,0,Zero)==(IntPtr)1);
+        }
+        public void Invoke(int id,string label) {
+            var h=Button(id,label,false);Check(Button(id,label,false)==h);Send(h,0xf5,0,Zero);
+        }
+        public void WaitLabel(int id,string expected,int timeoutMs) {
+            Check(timeoutMs>0 && timeoutMs<=10000);var clock=Stopwatch.StartNew();
+            do { if (ReadLabel(id)==expected) return;Thread.Sleep(40); } while (clock.ElapsedMilliseconds<timeoutMs);
+            throw new TimeoutException();
+        }
+        public void CloseAndVerify() {
+            Guard();Send(root,16,0,Zero);closed=true;
+            int result;Check(WaitForSingleObject(process,5000)==0 && GetExitCodeProcess(process,out result) && result==0);
+        }
+        public void Dispose() { if (process!=Zero) { CloseHandle(process);process=Zero; } }
+    }
+}
