@@ -64,14 +64,16 @@ namespace VmHand.Operator {
                         MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
                     old.Forget(); return 0;
                 }
-                if (verb=="guest-transfer" || verb=="guest-trial") {
-                    bool program=verb=="guest-trial";
+                bool window=verb=="guest-window";
+                if (verb=="guest-transfer" || verb=="guest-trial" || window) {
+                    bool program=verb=="guest-trial" || window;
                     string question=program ? "仅本次使用两份凭据，连接已登录的交互环境并运行一次内置测试？\n必须使用现有交互环境，失败时不改用服务会话。\n"+
                         "通过 VMware Tools 发送固定的 VM Hand 测试程序，回读校验后运行。普通权限下验证 4096 字节临时文件，并返回交互环境、输入桌面与网络可用标志。不会解锁桌面、安装软件或访问外网。完成后复核并删除测试程序，退出 API 会话。失败可能留下临时文件。" :
                         "仅本次使用此虚拟机的两份凭据，验证 VMware Tools 文件往返？\n"+
                         "登录一次，在来宾 Windows 临时目录新建 4096 字节随机文件，回收核验后仅删除本次文件并退出 API 会话。失败可能留下临时文件。不会启动程序或解锁桌面。";
+                    if (window) question+="\n\n另在来宾运行约 16 分钟的 COM1 只读计时检查。期间仅请求来宾防空闲睡眠，返回计时、桌面和网络标志；不改变电源计划。请勿同时使用串口。";
                     var confirmation=System.Diagnostics.Stopwatch.StartNew();
-                    if (MessageBox.Show(question+"\n请在 60 秒内确认。\n"+path,program ? "VM Hand · 交互环境验证" : "VM Hand · 一次文件验证",
+                    if (MessageBox.Show(question+"\n请在 60 秒内确认。\n"+path,window ? "VM Hand · 一次双端计时验证" : program ? "VM Hand · 交互环境验证" : "VM Hand · 一次文件验证",
                         MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return 10;
                     if (confirmation.ElapsedMilliseconds>=60000) return 10;
                     int outcome;
@@ -84,7 +86,7 @@ namespace VmHand.Operator {
                     try {
                         using (var api=new Workstation(args[3],args[4],path)) {
                             key=machine.Read(); pair=account.Read();
-                            outcome=api.CheckGuest(key,pair,folder,program);
+                            outcome=api.CheckGuest(key,pair,folder,program,window);
                         }
                     } finally {
                         if (key!=null) Array.Clear(key,0,key.Length);

@@ -81,6 +81,25 @@ baseline = 2
         self.assertEqual(self.call()['reason'], 'binary_changed')
         self.process.assert_not_called()
 
+    def test_window_separate_grant_and_joint_verification(self):
+        text = self.text.replace('actions = ["tools_trial"]', 'pipe = "'+'a'*32+'"\nactions = ["tools_window"]')
+        text = text.replace('[hashes]', '[hashes]\nvmx = "'+'b'*64+'"')
+        self.cfg.write_text(text, encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        self.assertEqual(self.call()['reason'], 'not_allowed')
+        self.process.return_value.wait.return_value = 117
+        with patch.object(self.engine.backend, 'guest_transport'), \
+                patch.object(self.engine.backend, 'status', return_value={'power':'running', 'host_available_mib':4096}), \
+                patch('vmhand.broker.observe_window', return_value={'status':'window_covered'}) as observe:
+            result = self.engine.call('apply', vm='test', action='tools_window', request_id='windowabc')
+            self.assertEqual(result['stage'], 'verified')
+            self.assertEqual(result['window']['status'], 'window_covered')
+            self.assertEqual(self.process.call_args.args[0][1], 'guest-window')
+            observe.return_value = None
+            denied = self.engine.call('apply', vm='test', action='tools_window', request_id='windowxyz')
+            self.assertEqual(denied['reason'], 'window_not_verified')
+            self.assertTrue(denied['held'])
+
     def test_closed_schema(self):
         for text in [self.text.replace('"tools_trial"',''), self.text.split('[vm.test.broker]')[0],
                      self.text+'program="other"\n', self.text.replace('/vault"','/ledger"')]:

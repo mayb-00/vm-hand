@@ -1,7 +1,7 @@
 """Goal-level navigation. Never creates grants, dispatches actions or invents new IDs."""
 from .policy import Denied, require
 
-GOALS = ('running', 'off', 'suspended', 'panel', 'file_trial', 'checkpoint', 'recover')
+GOALS = ('running', 'off', 'suspended', 'panel', 'file_trial', 'tools_trial', 'tools_window', 'checkpoint', 'recover')
 
 
 def suggest(engine, vm, goal, request_id=None):
@@ -63,7 +63,9 @@ def suggest(engine, vm, goal, request_id=None):
         return step('blocked', 'low_memory')
     if action == 'checkpoint' and power != 'off':
         return step('blocked', 'cold_off_required')
-    if action == 'file_trial' and power != 'running':
+    if action in ('tools_trial', 'tools_window'):
+        result['prerequisite'] = 'interactive_desktop_and_local_confirmation'
+    if action in ('file_trial', 'tools_trial', 'tools_window') and power != 'running':
         return step('blocked', 'running_guest_required')
     if action in ('shutdown', 'desktop_shutdown', 'suspend'):
         result['prerequisite'] = 'idle_and_results_collected'

@@ -42,11 +42,7 @@ namespace VmHand {
         static readonly string Expected = Path.Combine(Environment.SystemDirectory, "Sysprep", "Sysprep.exe");
 
         internal static bool InLab() {
-            const string key = @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS";
-            string vendor = Registry.GetValue(key, "SystemManufacturer", "") as string;
-            string model = Registry.GetValue(key, "SystemProductName", "") as string;
-            return Environment.Is64BitProcess && Environment.UserInteractive && vendor == "VMware, Inc."
-                && model != null && model.StartsWith("VMware", StringComparison.OrdinalIgnoreCase);
+            return JobScope.InLab();
         }
 
         internal static bool Publisher() {

@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using Microsoft.Win32;
 
 namespace VmHand {
     // One opt-in guest job session. No changes to the machine power plan.
@@ -15,9 +16,17 @@ namespace VmHand {
         [DllImport("kernel32.dll")]
         static extern uint SetThreadExecutionState(uint flags);
 
+        internal static bool InLab() {
+            const string key = @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS";
+            string vendor = Registry.GetValue(key, "SystemManufacturer", "") as string;
+            string model = Registry.GetValue(key, "SystemProductName", "") as string;
+            return Environment.Is64BitProcess && Environment.UserInteractive && vendor == "VMware, Inc."
+                && model != null && model.StartsWith("VMware", StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static JobScope Enter() {
             using (WindowsIdentity current = WindowsIdentity.GetCurrent()) {
-                if (!Panel.InLab() || current.IsSystem || current.IsAnonymous ||
+                if (!InLab() || current.IsSystem || current.IsAnonymous ||
                     new WindowsPrincipal(current).IsInRole(WindowsBuiltInRole.Administrator))
                     throw new InvalidOperationException("ordinary guest session required");
             }

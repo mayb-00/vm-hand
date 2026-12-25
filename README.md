@@ -4,7 +4,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 0.9.2 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 0.9.3 实验预览版，默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[合成文件往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 ## 一次配置
 
@@ -67,7 +67,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `guest_ping` | `vm, transport_only?` | 无需密码。默认检查已开启的 R/C/J 会话，`transport_only=true` 仅连接并核验宿主串口端点，不发送数据。不要在 U 登记或其他作业期间占用管道 |
 | `guest_panel` | `vm` | 可选的来宾内 Sysprep 窗口核验，不截屏，不回传窗口文字 |
 
-配置了[受限本机代理](docs/credentials.md)的操作者可以单独允许 `tools_trial`。它需要本机逐次确认、已登录的来宾交互环境和当前基线，只能运行内置的 4096 字节文件测试。不是任意程序接口，也不能解锁 Windows。
+配置了[受限本机代理](docs/credentials.md)的操作者可以单独允许 `tools_trial`。它需要本机逐次确认、已登录的来宾交互环境和当前基线，只能运行内置的 4096 字节文件测试。不是任意程序接口，也不能解锁 Windows。另行允许的 `tools_window` 将固定任务与串口 900 秒双端观察关联，不继承短作业权限。
 
 `probe.network` 仅报告 VMX 中显式配置的网卡槽位、模式和开机连接设置；不读取来宾网络、不连接外网，不返回 MAC、IP 或网络名。`configuration_only` 不是实时在线状态，`unspecified` 不是断网。即使所有网卡都是 NAT，也不能据此证明与宿主或局域网隔离。配置缺损或读取时发生变化时返回 `unverified`。
 

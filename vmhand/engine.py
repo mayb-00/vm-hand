@@ -9,7 +9,7 @@ from .policy import ACTIONS, TOKEN, Denied, checked_path, require
 from .workstation import Workstation, available_mib, recent_tools
 
 GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verified',
-         'tools_trial': 'interactive_trial_verified'}
+         'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified'}
 BOOT = ('start', 'resume')
 PRE = {'start': 'off', 'resume': 'suspended', 'shutdown': 'running', 'desktop_shutdown': 'running', 'suspend': 'running', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
 POST = {'start': 'running', 'resume': 'running', 'shutdown': 'off', 'desktop_shutdown': 'off', 'suspend': 'suspended', 'checkpoint': 'off', **dict.fromkeys(GUEST, 'running')}
@@ -24,7 +24,7 @@ def readiness(action, status, target):
         return 'wrong_power_state'
     if action == 'desktop_shutdown':
         return 'check_interactive_desktop'
-    if action == 'tools_trial':
+    if action in ('tools_trial', 'tools_window'):
         return 'local_confirmation_required'
     if action in GUEST:
         return 'check_guest_panel' if action == 'cancel_sysprep' else 'check_job_session'
@@ -132,7 +132,7 @@ class Engine:
         if isinstance(status['snapshots'], int) and status['catalog'].get('count', status['snapshots']) != status['snapshots']:
             status['catalog'] = {'status': 'inconsistent'}
         status['actions'] = {action: readiness(action, status, target) for action in ACTIONS
-                             if (target.broker if action == 'tools_trial' else
+                             if (action in target.actions if action in ('tools_trial', 'tools_window') else
                                  (action not in GUEST and action != 'desktop_shutdown') or target.pipe)}
         return status
 
@@ -216,9 +216,12 @@ class Engine:
             self.backend.desktop_shutdown(target, execute=False)
         if action == 'file_trial':
             self.backend.file_trial(target, execute=False)
-        if action == 'tools_trial':
+        if action in ('tools_trial', 'tools_window'):
             from .broker import review
-            review(self.backend, target)
+            review(self.backend, target, action)
+            if action == 'tools_window':
+                require(status['host_available_mib'] >= 3072, 'low_memory')
+                self.backend.guest_transport(target)
         expected = GUEST.get(action, POST[action])
         return dict(vm=vm, action=action, expect=expected, start_window_seconds=120 if action in BOOT else 0)
 
@@ -316,7 +319,9 @@ class Engine:
                     self.policy.current()
                     append(out, dict(stage='dispatched'))
                     dispatched = True
-                    self.backend.dispatch(target, action, request_id)
+                    report = self.backend.dispatch(target, action, request_id)
+                    if action == 'tools_window':
+                        require(report and report['status'] == 'window_covered', 'window_not_verified')
                     self.backend.wait(target, POST[action], 60 if action == 'desktop_shutdown' else 45)
                     if action == 'desktop_shutdown':
                         self.backend.verify_shutdown(target)
@@ -333,4 +338,7 @@ class Engine:
         finally:
             if verified or not dispatched:
                 hold.unlink()
-        return self.receipt(vm, request_id)
+        receipt = self.receipt(vm, request_id)
+        if action == 'tools_window':
+            receipt['window'] = report
+        return receipt

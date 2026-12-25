@@ -5,7 +5,7 @@ using System.Security.Principal;
 using Microsoft.Win32;
 
 namespace VmHand {
-    // No command grammar, no files or paths from the host and no listener.
+    // Two fixed modes, no host-supplied paths or payloads. --window serves VS1 on COM1.
     // Runs only a fixed synthetic I/O test and returns a small status code.
     internal static class Trial {
         internal static int Code(bool interactive,char desktop,char network) {
@@ -32,7 +32,8 @@ namespace VmHand {
         static int Main(string[] args) {
             try {
                 const string bios=@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS";
-                if (args.Length!=0 || !Environment.Is64BitProcess ||
+                bool window=args.Length==1 && args[0]=="--window";
+                if ((!window && args.Length!=0) || !Environment.Is64BitProcess ||
                     Registry.GetValue(bios,"SystemManufacturer","") as string!="VMware, Inc." ||
                     !((Registry.GetValue(bios,"SystemProductName","") as string)??"").StartsWith("VMware",StringComparison.OrdinalIgnoreCase)) return 80;
                 using (var me=WindowsIdentity.GetCurrent()) {
@@ -40,6 +41,11 @@ namespace VmHand {
                 }
                 if (!Environment.UserInteractive || Vitals.Desktop()!='Y') return 83;
                 Cycle();
+                if (window) {
+                    using (JobScope scope=JobScope.Enter()) {
+                        if (Vitals.Serve(true)!=0) return 84;
+                    }
+                }
                 return Code(Environment.UserInteractive,Vitals.Desktop(),Vitals.Link());
             } catch { return 82; }
         }

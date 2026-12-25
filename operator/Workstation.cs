@@ -33,12 +33,13 @@ namespace VmHand.Operator {
         [DllImport(Lib)] static extern int VixVM_DeleteFileInGuest(int vm,byte[] path,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern int VixVM_CopyFileFromHostToGuest(int vm,byte[] from,byte[] to,int options,int props,IntPtr callback,IntPtr data);
         [DllImport(Lib)] static extern int VixVM_CopyFileFromGuestToHost(int vm,byte[] from,byte[] to,int options,int props,IntPtr callback,IntPtr data);
-        [DllImport(Lib)] static extern int VixVM_RunProgramInGuest(int vm,byte[] program,IntPtr arguments,int flags,int props,IntPtr callback,IntPtr data);
+        [DllImport(Lib)] static extern int VixVM_RunProgramInGuest(int vm,byte[] program,byte[] arguments,int flags,int props,IntPtr callback,IntPtr data);
         [DllImport(Lib,EntryPoint="VixJob_Wait")] static extern ulong WaitForExitCode(int job,int prop,ref long code,int end);
         sealed class Transfer : ITrial {
             readonly int vm;
             static readonly IntPtr Null=IntPtr.Zero;
-            internal Transfer(int handle) { vm=handle; }
+            readonly bool window;
+            internal Transfer(int handle,bool observe=false) { vm=handle;window=observe; }
             static byte[] PathBytes(string path) { return Encoding.UTF8.GetBytes(path+"\0"); }
             public bool Exists(string name) {
                 return Finish(VixVM_FileExistsInGuest(vm,PathBytes(name),Null,Null),-1)==1;
@@ -50,7 +51,11 @@ namespace VmHand.Operator {
                 Finish(VixVM_CopyFileFromGuestToHost(vm,PathBytes(remote),PathBytes(local),0,0,Null,Null),0);
             }
             public int RunFixed(string name) {
-                return Finish(VixVM_RunProgramInGuest(vm,PathBytes(name),Null,0,0,Null,Null),-2);
+                if (window) {
+                    using (var signal=Console.OpenStandardOutput()) { signal.WriteByte(83);signal.Flush(); }
+                }
+                int job=VixVM_RunProgramInGuest(vm,PathBytes(name),window ? PathBytes("--window") : null,0,0,Null,Null);
+                return Finish(job,-2,window ? 1000000 : 18000);
             }
             public void Remove(string name) { Finish(VixVM_DeleteFileInGuest(vm,PathBytes(name),Null,Null),0); }
         }
@@ -64,7 +69,7 @@ namespace VmHand.Operator {
             vmx=Encoding.UTF8.GetBytes(LocalStore.Local(path,false)+"\0");
             host=Finish(VixHost_Connect(-1,3,IntPtr.Zero,0,IntPtr.Zero,IntPtr.Zero,0,0,IntPtr.Zero,IntPtr.Zero),2);
         }
-        static int Finish(int job,int kind) {
+        static int Finish(int job,int kind,int timeoutMs=18000) {
             LocalStore.Check(job!=0);
             try {
                 var timer=Stopwatch.StartNew();
@@ -72,7 +77,7 @@ namespace VmHand.Operator {
                     int done;
                     LocalStore.Check(VixJob_CheckCompletion(job,out done)==0);
                     if (done!=0) break;
-                    LocalStore.Check(timer.ElapsedMilliseconds<18000); Thread.Sleep(80);
+                    LocalStore.Check(timer.ElapsedMilliseconds<timeoutMs); Thread.Sleep(timeoutMs>18000 ? 500 : 80);
                 }
                 int result;
                 LocalStore.Check(VixJob_GetError(job)==0);
@@ -107,7 +112,7 @@ namespace VmHand.Operator {
             return total;
         }
         internal int Power(byte[] secret) { return Query(secret,false); }
-        internal int CheckGuest(byte[] secret, byte[] pair, string trialFolder=null, bool program=false) {
+        internal int CheckGuest(byte[] secret, byte[] pair, string trialFolder=null, bool program=false, bool window=false) {
             int result=0;
             int cut=Array.IndexOf(pair,(byte)10);
             LocalStore.Check(cut>0 && cut<=128 && cut<pair.Length-2 && pair[pair.Length-1]==0);
@@ -122,7 +127,7 @@ namespace VmHand.Operator {
                     Finish(VixVM_LoginInGuest(handle,user,IntPtr.Add(pin.AddrOfPinnedObject(),cut+1),
                         program ? RequireInteractiveEnvironment : 0,IntPtr.Zero,IntPtr.Zero),0);
                     try {
-                        if (program) result=Exchange.ProgramTrial(new Transfer(handle),trialFolder);
+                        if (program) result=Exchange.ProgramTrial(new Transfer(handle,window),trialFolder);
                         else if (trialFolder!=null) Exchange.Run(new Transfer(handle),trialFolder);
                     } finally { Finish(VixVM_LogoutFromGuest(handle,IntPtr.Zero,IntPtr.Zero),0); }
                 });

@@ -43,15 +43,15 @@ namespace VmHand {
             return String.Format(CultureInfo.InvariantCulture,"{0} {1} {2} {3} {4} {5}{6}",
                 line,session,last,samples,gap,desktop(),link());
         }
-        internal static int Serve() {
+        internal static int Serve(bool trial=false) {
             var probe=new Vitals();
             using (var port=new SerialPort("COM1",115200,Parity.None,8,StopBits.One)) {
                 port.ReadTimeout=250;port.WriteTimeout=1500;port.NewLine="\n";port.Open();
-                Console.WriteLine("Status only: up to 20 min. Close to end. No network requests.");
+                if (!trial) Console.WriteLine("Status only: up to 20 min. Close to end. No network requests.");
                 var clock=Stopwatch.StartNew();var line=new StringBuilder();
                 for (int bytes=0;bytes<65536;) {
                     long t=clock.ElapsedMilliseconds;
-                    if (t>=1200000) break;
+                    if (t>=(trial ? 965000 : 1200000)) return trial && probe.gap>=4000 ? 6 : 0;
                     probe.Tick(t);
                     int ch;
                     try { ch=port.ReadByte(); } catch (TimeoutException) { continue; }
@@ -64,7 +64,7 @@ namespace VmHand {
                     else return 6;
                 }
             }
-            return 0;
+            return trial ? 6 : 0;
         }
     }
 }
