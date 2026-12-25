@@ -122,6 +122,21 @@ baseline = 2
             self.process.assert_not_called()
         self.assertEqual(self.engine.call('issue')['reason'], 'unknown_tool')
 
+    def test_noninteractive_transfer_has_a_separate_postcondition(self):
+        self.cfg.write_text(self.text.replace('tools_trial','tools_transfer')+'ticket=true\n',encoding='utf8')
+        self.engine.policy = self.engine.backend.policy = load(self.cfg)
+        self.assertEqual(self.call()['reason'],'not_allowed')
+        guide = self.engine.guide('test','tools_transfer')
+        self.assertEqual(guide['prerequisite'],'tools_and_operator_ticket')
+        self.process.return_value.wait.return_value = 31
+        result = self.engine.call('apply',vm='test',action='tools_transfer',request_id='transfer01')
+        self.assertEqual(result['stage'],'verified')
+        self.assertEqual(self.process.call_args.args[0][1], 'guest-transfer')
+        self.process.return_value.wait.return_value = 117
+        result = self.engine.call('apply',vm='test',action='tools_transfer',request_id='transfer02')
+        self.assertEqual(result['stage'],'unconfirmed')
+        self.assertEqual(result['reason'],'trial_not_verified')
+
     def test_ticket_mode_passes_only_the_bound_request_id(self):
         self.cfg.write_text(self.text+'ticket=true\n', encoding='utf8')
         self.engine.policy = self.engine.backend.policy = load(self.cfg)

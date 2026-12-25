@@ -13,7 +13,7 @@ def review(backend, vm, action='tools_trial'):
     policy = backend.policy
     policy.current()
     cfg = vm.broker
-    require(cfg and action in ('tools_trial', 'tools_window') and action in vm.actions, 'not_allowed')
+    require(cfg and action in ('tools_trial', 'tools_window', 'tools_transfer') and action in vm.actions, 'not_allowed')
     app = checked_path(str(cfg.helper))
     checked_path(str(cfg.vault), True)
     dll = checked_path(str(policy.root / 'vix.dll'))
@@ -58,7 +58,8 @@ def run(backend, vm, action='tools_trial', request_id=None):
     _, library = review(backend, vm, action)
     verify_publisher(library)
     app, dll = review(backend, vm, action)
-    verb = 'guest-window' if window else 'guest-trial'
+    verb = {'tools_window': 'guest-window', 'tools_trial': 'guest-trial',
+            'tools_transfer': 'guest-transfer'}[action]
     args = [app, verb, vm.vmx, vm.broker.vault, dll, vm.broker.vix_hash]
     if vm.broker.ticket:
         require(isinstance(request_id, str) and TOKEN.fullmatch(request_id), 'invalid_request_id')
@@ -76,7 +77,7 @@ def run(backend, vm, action='tools_trial', request_id=None):
     require(code != 10, 'operator_declined')
     require(code != 81, 'ordinary_token_required')
     require(code != 83, 'interactive_desktop_required')
-    require(code in (115, 116, 117), 'trial_not_verified')
+    require(code == 31 if action == 'tools_transfer' else code in (115, 116, 117), 'trial_not_verified')
     if window:
         require(report and report['status'] == 'window_covered', 'window_not_verified')
     review(backend, vm, action)
