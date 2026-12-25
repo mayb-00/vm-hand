@@ -140,17 +140,21 @@ baseline = 2
             self.process.assert_not_called()
         self.assertEqual(self.engine.call('issue')['reason'], 'unknown_tool')
 
-    def prepare_workspace(self):
+    def prepare_workspace(self, program=False):
         from vmhand import workspace
         folder = self.cfg.parent/'input'
         (folder/'code').mkdir(parents=True)
         (folder/'code'/'sample.txt').write_bytes(b'private fixture data')
         (folder/'input.bin').write_bytes(bytes(range(256))*600)
+        if program:
+            (folder/'Experiment.exe').write_bytes(b'fixture only, not executable')
         info = workspace.stage(self.engine, 'test', 'project01', folder)
-        self.assertEqual(info['files'], 2)
+        self.assertEqual(info['files'], 3 if program else 2)
         with self.assertRaisesRegex(Denied, 'workspace_conflict'):
             workspace.stage(self.engine, 'test', 'project01', folder)
         text = self.text.replace('"tools_trial"','"workspace_push","workspace_pull","workspace_clear"')
+        if program:
+            text = text.replace('"workspace_clear"', '"workspace_clear","workspace_run"')
         text += 'ticket=true\nworkspace="project01"\nworkspace_hash="'+info['sha256']+'"\n'
         self.cfg.write_text(text, encoding='utf8')
         self.engine.policy = self.engine.backend.policy = load(self.cfg)
@@ -174,7 +178,10 @@ baseline = 2
             elif step=='pull':
                 kwargs['stdout'].write(self.archive+(b'!' if corrupt else b''))
                 kwargs['stdout'].flush()
-            self.process.return_value.wait.return_value=51+workspace.STEPS.index(action)
+            elif step=='run':
+                kwargs['stdout'].write(b'local-only report')
+                kwargs['stdout'].flush()
+            self.process.return_value.wait.return_value=55 if step=='run' else 51+workspace.STEPS.index(action)
             return self.process.return_value
         self.process.side_effect=execute
         return self.engine.call('apply', vm='test', action=action, request_id=token)
@@ -197,6 +204,24 @@ baseline = 2
         self.assertEqual(result['archive_bytes'],len(self.archive))
         self.assertEqual(result['files'],2)
         self.assertEqual(reader.guide('test','recover','project01-pull')['next_call']['tool'],'job_result')
+
+    def test_run_and_collect_validates_report_before_cleanup(self):
+        self.prepare_workspace(program=True)
+        self.assertTrue(self.workspace_action('push')['ok'])
+        self.assertFalse(self.engine.call('plan',vm='test',action='workspace_run')['ok'])
+        self.assertTrue(self.workspace_action('pull')['ok'])
+        self.assertTrue(self.workspace_action('run')['ok'])
+        result = Engine(load(self.cfg)).job_result('test','project01-run')
+        self.assertEqual(result['exit_code'],0)
+        self.assertNotIn('local-only',str(result))
+        output = self.engine.policy.state/'test.project01.report'
+        evidence = output.read_bytes()
+        output.write_bytes(b'changed')
+        self.assertEqual(self.engine.call('plan',vm='test',action='workspace_clear')['reason'],'report_mismatch')
+        output.write_bytes(evidence)
+        self.assertTrue(self.workspace_action('clear')['ok'])
+        self.assertTrue(self.engine.call('job_result',vm='test',request_id='project01-run')['verified'])
+        self.assertEqual(self.process.call_count,4)
 
     def test_corrupted_pull_blocks_deletion(self):
         self.prepare_workspace()

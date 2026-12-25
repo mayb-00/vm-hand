@@ -10,6 +10,7 @@ from .policy import TOKEN, WORKSPACE_ACTIONS, checked_path, require
 LIMIT = 16 * 1024 * 1024
 MAX_FILES = 256
 STEPS = WORKSPACE_ACTIONS
+RESULT_LIMIT = 1024 * 1024
 
 
 def paths(policy, vm, key):
@@ -93,7 +94,11 @@ def stage(engine, alias, key, folder):
             f.flush()
             os.fsync(f.fileno())
     summary, _ = verify(policy, vm, key)
-    return dict(**summary, sha256=hashlib.sha256(data).hexdigest(), requests=[request(key, s) for s in STEPS])
+    sequence = ['workspace_push', 'workspace_pull', 'workspace_clear']
+    with ZipFile(io.BytesIO(data)) as archive:
+        if 'Experiment.exe' in archive.namelist() and 'report.bin' not in [n.lower() for n in archive.namelist()]:
+            sequence.insert(2, 'workspace_run')
+    return dict(**summary, sha256=hashlib.sha256(data).hexdigest(), requests=[request(key, s) for s in sequence])
 
 
 def request(key, action):
@@ -121,18 +126,64 @@ def verify(policy, vm, key, *, returned=False):
     return dict(workspace=key, files=count, payload_bytes=total, archive_bytes=len(data)), hashlib.sha256(data).hexdigest()
 
 
+def report_paths(policy, vm, key):
+    _, marker, _ = paths(policy, vm, key)
+    return marker.with_suffix('.report'), marker.with_suffix('.report-proof')
+
+
+def report(policy, vm, key, *, create=False):
+    summary, sha = verify(policy, vm, key, returned=True)
+    path, stamp = report_paths(policy, vm, key)
+    require(path.is_file(), 'missing_report')
+    with checked_path(str(path)).open('rb') as stream:
+        data = stream.read(RESULT_LIMIT+1)
+    require(0 < len(data) <= RESULT_LIMIT, 'invalid_report')
+    result_hash = hashlib.sha256(data).hexdigest()
+    scope = '\0'.join(('VHR1', vm.name, str(vm.vmx), key, sha, result_hash))
+    proof_bytes = hashlib.sha256(scope.encode()).digest()
+    if create:
+        with stamp.open('xb') as stream:
+            stream.write(proof_bytes)
+            stream.flush()
+            os.fsync(stream.fileno())
+    require(stamp.is_file(), 'missing_report_proof')
+    with checked_path(str(stamp)).open('rb') as stream:
+        require(stream.read(33) == proof_bytes, 'report_mismatch')
+    return dict(**summary, report_bytes=len(data), exit_code=0), result_hash
+
+
 def prepare(engine, vm, action, token=None):
     cfg = vm.broker
     require(cfg and cfg.ticket and cfg.workspace and action in vm.actions, 'workspace_not_allowed')
     key = cfg.workspace
     require(token is None or token == request(key, action), 'workspace_request_mismatch')
-    for prior in STEPS[:STEPS.index(action)]:
+    previous = () if action == 'workspace_push' else ('workspace_push',)
+    if action in ('workspace_run', 'workspace_clear'):
+        previous += ('workspace_pull',)
+    for prior in previous:
         row = engine.receipt(vm.name, request(key, prior))
         require(row['scope'] == 'bound' and row['action'] == prior and row['stage'] == 'verified', 'workspace_prior')
-    summary, sha = verify(engine.policy, vm, key, returned=action == 'workspace_clear')
+    summary, sha = verify(engine.policy, vm, key, returned=action in ('workspace_run', 'workspace_clear'))
     require(sha == cfg.workspace_hash, 'workspace_mismatch')
     original, _, output = paths(engine.policy, vm, key)
-    if action != 'workspace_clear':
+    if action in ('workspace_push', 'workspace_pull'):
         require(not os.path.lexists(output), 'workspace_conflict')
     verb = action.replace('_', '-') + ':' + key + ':' + sha
+    result, stamp = report_paths(engine.policy, vm, key)
+    if action == 'workspace_run':
+        cleared, _ = engine.paths(vm.name, request(key, 'workspace_clear'))
+        require(not any(os.path.lexists(p) for p in (cleared, result, stamp)), 'workspace_conflict')
+        with ZipFile(original) as z:
+            names = z.namelist()
+            require('Experiment.exe' in names and 'report.bin' not in [s.lower() for s in names]
+                    and all(all(name_ok(p) for p in s.split('/')) for s in names), 'invalid_program_package')
+        output = result
+    if action == 'workspace_clear':
+        run_id = request(key, 'workspace_run')
+        run, _ = engine.paths(vm.name, run_id)
+        if any(os.path.lexists(p) for p in (run, result, stamp)):
+            row = engine.receipt(vm.name, run_id)
+            require(row['scope'] == 'bound' and row['action'] == 'workspace_run' and row['stage'] == 'verified',
+                    'workspace_prior')
+            verb += ':' + report(engine.policy, vm, key)[1]
     return dict(**summary, request_id=request(key, action)), verb, original, output

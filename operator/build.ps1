@@ -13,7 +13,7 @@ $store=Join-Path $PSScriptRoot 'LocalStore.cs'
 $facts=Join-Path $PSScriptRoot 'Facts.cs'
 $trial=Join-Path $dest 'FixedTrial.exe'
 $guest=Join-Path $PSScriptRoot '..\guest'
-& $csc @common '/target:winexe' "/out:$trial" (Join-Path $guest 'Trial.cs') (Join-Path $guest 'ControlRoute.cs') (Join-Path $guest 'LabForm.cs') (Join-Path $guest 'Vitals.cs') (Join-Path $guest 'JobScope.cs')
+& $csc @common '/target:winexe' "/out:$trial" '/r:System.IO.Compression.dll' (Join-Path $guest 'Project.cs') (Join-Path $guest 'Trial.cs') (Join-Path $guest 'ControlRoute.cs') (Join-Path $guest 'LabForm.cs') (Join-Path $guest 'Vitals.cs') (Join-Path $guest 'JobScope.cs')
 if ($LASTEXITCODE) {throw 'Trial build failed'}
 $resource="/resource:$trial,VMHand.FixedTrial"
 $test=Join-Path $dest 'StoreChecks.exe'

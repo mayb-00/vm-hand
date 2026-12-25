@@ -41,7 +41,7 @@ namespace VmHand.Operator {
                 File.Delete(copy);
                 if (pass==0) {
                     int code=api.RunFixed(remote);
-                    LocalStore.Check((code>=80 && code<=85) || (code>=109 && code<=118));
+                    LocalStore.Check((code>=80 && code<=85) || (code>=109 && code<=119));
                     result=code;
                 }
             }

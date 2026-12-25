@@ -13,6 +13,7 @@ GUEST = {'cancel_sysprep': 'panel_absent', 'file_trial': 'file_roundtrip_verifie
          'tools_trial': 'interactive_trial_verified', 'tools_window': 'timing_window_verified',
          'tools_inventory': 'guest_counts_collected',
          'tools_transfer': 'tools_file_roundtrip_verified', 'tools_form': 'private_form_verified',
+         'workspace_run': 'project_report_collected',
          'workspace_push': 'archive_published', 'workspace_pull': 'archive_collected',
          'workspace_clear': 'collected_archive_removed',
          'link_up': 'adapter_connected', 'link_down': 'adapter_disconnected'}
@@ -180,6 +181,11 @@ class Engine:
         self.policy.current()
         target = self.policy.target(vm)
         prior = self.receipt(vm, request_id)
+        if prior['action'] == 'workspace_run':
+            require(not cross_check and prior['stage'] == 'verified' and prior['scope'] == 'bound'
+                    and request_id.endswith('-run'), 'no_job_result')
+            summary, _ = workspace.report(self.policy, target, request_id[:-4])
+            return dict(**prior, **summary, source='local', verified=True)
         if prior['action'] == 'workspace_pull':
             require(not cross_check and prior['stage'] == 'verified' and prior['scope'] == 'bound'
                     and request_id.endswith('-pull'), 'no_job_result')

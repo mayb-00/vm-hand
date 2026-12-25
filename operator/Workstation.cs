@@ -42,7 +42,9 @@ namespace VmHand.Operator {
             readonly int vm;
             static readonly IntPtr Null=IntPtr.Zero;
             readonly bool window,form;
-            internal Transfer(int handle,bool observe=false,bool controls=false) {
+            readonly string project;
+            internal Transfer(int handle,bool observe=false,bool controls=false,string run=null) {
+                project=run;
                 LocalStore.Check(!(observe && controls));
                 vm=handle;window=observe;form=controls;
             }
@@ -63,8 +65,14 @@ namespace VmHand.Operator {
                 if (window) {
                     using (var signal=Console.OpenStandardOutput()) { signal.WriteByte(83);signal.Flush(); }
                 }
-                int job=VixVM_RunProgramInGuest(vm,PathBytes(name),window ? PathBytes("--window") : form ? PathBytes("--form") : null,0,0,Null,Null);
-                return Finish(job,-2,window ? 1000000 : 18000);
+                byte[] args=window ? PathBytes("--window") : form ? PathBytes("--form") : null;
+                if (project!=null) {
+                    string[] spec=project.Split(':');
+                    LocalStore.Check(spec[0]=="workspace-run" && Workspace.Valid(project,spec[1]+"-run"));
+                    args=PathBytes("--project "+spec[1]+" "+spec[2]);
+                }
+                int job=VixVM_RunProgramInGuest(vm,PathBytes(name),args,0,0,Null,Null);
+                return Finish(job,-2,window ? 1000000 : project!=null ? 75000 : 18000);
             }
             public void Remove(string name) { Finish(VixVM_DeleteFileInGuest(vm,PathBytes(name),Null,Null),0); }
         }
@@ -150,14 +158,15 @@ namespace VmHand.Operator {
                 Query(secret,false,delegate(int handle) {
                     if (trialFolder!=null) Finish(VixVM_WaitForToolsInGuest(handle,12,IntPtr.Zero,IntPtr.Zero),0);
                     // A Tools service session is not the signed-in user's desktop. Never fall back.
+                    bool project=workspace!=null && workspace.StartsWith("workspace-run:",StringComparison.Ordinal);
                     const int RequireInteractiveEnvironment=0x08;
                     Finish(VixVM_LoginInGuest(handle,user,IntPtr.Add(pin.AddrOfPinnedObject(),cut+1),
-                        program ? RequireInteractiveEnvironment : 0,IntPtr.Zero,IntPtr.Zero),0);
+                        program || project ? RequireInteractiveEnvironment : 0,IntPtr.Zero,IntPtr.Zero),0);
                     try {
                         if (inventory) result=Finish(VixVM_ListProcessesInGuest(handle,0,IntPtr.Zero,IntPtr.Zero),-4,18000,handle);
                         else if (workspace!=null) {
                             using (var input=Console.OpenStandardInput()) using (var output=Console.OpenStandardOutput())
-                                result=Workspace.Exchange(new Transfer(handle),trialFolder,workspace,input,output);
+                                result=Workspace.Exchange(new Transfer(handle,run:project ? workspace : null),trialFolder,workspace,input,output);
                         } else if (program) result=Exchange.ProgramTrial(new Transfer(handle,window,form),trialFolder);
                         else if (trialFolder!=null) Exchange.Run(new Transfer(handle),trialFolder);
                     } finally { Finish(VixVM_LogoutFromGuest(handle,IntPtr.Zero,IntPtr.Zero),0); }

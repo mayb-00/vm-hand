@@ -1,5 +1,8 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace VmHand {
@@ -90,8 +93,32 @@ namespace VmHand {
             Check(fault.Reply(prefix+"receipt "+id)==prefix+"unconfirmed");
             Check(fault.Reply(prefix+"cancel "+id)==prefix+"denied");
         }
+        static void ProjectTest() {
+            foreach (string bad in new string[]{"../file","a\\b","report.bin","NUL.txt","C:/data",".git/info","a//b"})
+                Check(!Project.ValidName(bad));
+            string parent=Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            string output=Path.Combine(parent,"fixture-"+Guid.NewGuid().ToString("N")+".bin");
+            byte[] data;
+            using (var buf=new MemoryStream()) {
+                using (var zip=new ZipArchive(buf,ZipArchiveMode.Create,true)) {
+                    using (var file=zip.CreateEntry("Experiment.exe",CompressionLevel.NoCompression).Open())
+                    using (var source=File.OpenRead(Assembly.GetExecutingAssembly().Location)) source.CopyTo(file);
+                    using (var file=zip.CreateEntry("input/test.bin",CompressionLevel.NoCompression).Open()) file.WriteByte(41);
+                }
+                data=buf.ToArray();
+            }
+            Project.Execute(data,Project.Hash(data),parent,output);
+            Check(File.ReadAllBytes(output)[0]==42);File.Delete(output);
+        }
         static int Main(string[] args) {
+            if (args.Length==0 && Path.GetFileName(Assembly.GetExecutingAssembly().Location)=="Experiment.exe") {
+                var bytes=File.ReadAllBytes(Path.Combine("input","test.bin"));
+                if (bytes.Length!=1 || bytes[0]!=41) return 9;
+                using (var output=File.Open("report.bin",FileMode.CreateNew)) output.WriteByte((byte)(bytes[0]+1));
+                return 0;
+            }
             if (args.Length == 0) {
+                ProjectTest();
                 string challenge="VU1 "+new string('a',32);
                 Check(IdentityOnce.Reply(challenge,@"LAB\demo", "LAB")==challenge+" TEFCXGRlbW8=");
                 Check(IdentityOnce.Reply(challenge,@"OTHER\demo", "LAB")==null);

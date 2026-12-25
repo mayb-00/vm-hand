@@ -34,13 +34,17 @@ namespace VmHand {
                 const string bios=@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS";
                 bool window=args.Length==1 && args[0]=="--window";
                 bool form=args.Length==1 && args[0]=="--form";
-                if ((!window && !form && args.Length!=0) || !Environment.Is64BitProcess ||
+                bool project=args.Length==3 && args[0]=="--project";
+                if ((!window && !form && !project && args.Length!=0) || !Environment.Is64BitProcess ||
                     Registry.GetValue(bios,"SystemManufacturer","") as string!="VMware, Inc." ||
                     !((Registry.GetValue(bios,"SystemProductName","") as string)??"").StartsWith("VMware",StringComparison.OrdinalIgnoreCase)) return 80;
                 using (var me=WindowsIdentity.GetCurrent()) {
                     if (me.IsSystem || me.IsAnonymous || new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator)) return 81;
                 }
                 if (!Environment.UserInteractive || Vitals.Desktop()!='Y') return 83;
+                if (project) {
+                    using (JobScope scope=JobScope.Enter()) return Project.Run(args[1],args[2]);
+                }
                 if (form) {
                     if (!LabForm.PrivateRun(Cycle)) return 85;
                     return Vitals.Desktop()=='Y' ? 118 : 83;

@@ -8,7 +8,7 @@ import tomllib
 
 NAME = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 TOKEN = re.compile(r'[a-z][a-z0-9_-]{7,47}')
-WORKSPACE_ACTIONS = ('workspace_push', 'workspace_pull', 'workspace_clear')
+WORKSPACE_ACTIONS = ('workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run')
 BROKER_ACTIONS = ('tools_inventory', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', *WORKSPACE_ACTIONS)
 ACTIONS = ('start', 'desktop_start', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', *BROKER_ACTIONS, 'link_up', 'link_down')
 

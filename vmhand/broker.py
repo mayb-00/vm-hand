@@ -65,7 +65,8 @@ def exchange(backend, vm, action, token, app, dll):
     require(ticket.is_file() and not os.path.lexists(spent), 'operator_ticket_required')
     with ExitStack() as stack:
         stdin = stack.enter_context(source.open('rb')) if action == 'workspace_push' else subprocess.DEVNULL
-        stdout = stack.enter_context(copy.open('xb')) if action == 'workspace_pull' else subprocess.DEVNULL
+        collect = action in ('workspace_pull', 'workspace_run')
+        stdout = stack.enter_context(copy.open('xb')) if collect else subprocess.DEVNULL
         policy.current()
         child = subprocess.Popen([app, verb, vm.vmx, cfg.vault, dll, cfg.vix_hash, token], cwd=app.parent,
                                  stdin=stdin, stdout=stdout, stderr=subprocess.DEVNULL, close_fds=True, shell=False)
@@ -73,13 +74,16 @@ def exchange(backend, vm, action, token, app, dll):
             code = child.wait(timeout=200)
         except subprocess.TimeoutExpired:
             raise Denied('operator_pending') from None
-        require(code == 51 + workspace.STEPS.index(action) and spent.is_file() and not ticket.exists(),
+        expected = {'workspace_push':51, 'workspace_pull':52, 'workspace_clear':53, 'workspace_run':55}
+        require(code == expected[action] and spent.is_file() and not ticket.exists(),
                 'workspace_unconfirmed')
-        if action == 'workspace_pull':
+        if collect:
             os.fsync(stdout.fileno())
     review(backend, vm, action)
     _, sha = workspace.verify(policy, vm, cfg.workspace, returned=action != 'workspace_push')
     require(sha == cfg.workspace_hash, 'workspace_mismatch')
+    if action == 'workspace_run':
+        workspace.report(policy, vm, cfg.workspace, create=True)
 
 
 def run(backend, vm, action='tools_trial', request_id=None):

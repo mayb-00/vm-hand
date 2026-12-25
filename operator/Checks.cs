@@ -52,10 +52,38 @@ namespace VmHand.Operator {
             public void Fetch(string remote,string local) { LocalStore.Check(Exists(remote));File.WriteAllBytes(local,data); }
             public void Remove(string path) { LocalStore.Check(Exists(path));removed++;data=null; }
         }
+        sealed class AppWorkspace : ITrial,IWorkspace {
+            readonly System.Collections.Generic.Dictionary<string,byte[]> items=new System.Collections.Generic.Dictionary<string,byte[]>();
+            readonly string report;
+            internal int calls;
+            internal AppWorkspace(string sha,byte[] archive) {
+                string stem=@"C:\Windows\Temp\vmhand-project01-"+sha.Substring(0,16);
+                items.Add(stem+".zip",archive);report=stem+".report";
+            }
+            public bool Exists(string path) { return items.ContainsKey(path); }
+            public long Size(string path) { return items[path].Length; }
+            public void Send(string local,string remote) { items.Add(remote, File.ReadAllBytes(local)); }
+            public void Fetch(string remote,string local) { File.WriteAllBytes(local,items[remote]); }
+            public void Remove(string path) { LocalStore.Check(items.Remove(path)); }
+            public int RunFixed(string name) {
+                LocalStore.Check(name.EndsWith(".exe") && Exists(name));calls++;
+                items.Add(report,new byte[]{42});return 119;
+            }
+        }
         static void TestWorkspace(string folder) {
             byte[] bytes=new byte[131073];new Random(7).NextBytes(bytes);
             string sample=Path.Combine(folder,"sample");File.WriteAllBytes(sample,bytes);
             string suffix=":project01:"+LocalStore.Hash(sample);File.Delete(sample);
+            var job=new AppWorkspace(suffix.Split(':')[2],bytes);
+            var resultStream=new MemoryStream();
+            LocalStore.Check(Workspace.Valid("workspace-run"+suffix,"project01-run") &&
+                !Workspace.Valid("workspace-run"+suffix,"project01-clear"));
+            LocalStore.Check(Workspace.Exchange(job,folder,"workspace-run"+suffix,Stream.Null,resultStream)==55 &&
+                job.calls==1 && resultStream.Length==1 && resultStream.ToArray()[0]==42);
+            File.WriteAllBytes(sample,resultStream.ToArray());
+            string delete="workspace-clear"+suffix+":"+LocalStore.Hash(sample);File.Delete(sample);
+            LocalStore.Check(Workspace.Valid(delete,"project01-clear") &&
+                Workspace.Exchange(job,folder,delete,Stream.Null,Stream.Null)==53 && job.calls==1);
             var api=new Archive();
             foreach (string step in new string[]{"push","conflict","huge","corrupt","pull","clear"}) {
                 string sub=Path.Combine(folder,"archive-"+step);Directory.CreateDirectory(sub);
