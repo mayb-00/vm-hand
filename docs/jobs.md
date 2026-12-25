@@ -63,6 +63,8 @@ python -I operator/cycle.py --config <策略绝对路径> lab project01 --experi
 
 ### 只保留一份无派发权限的模型策略
 
+包含 `Experiment.exe` 的工作包登记结果中，`requests` 列出交互式项目路径，`cold_requests` 列出冷实验的九个编号。两者是互斥选择，并非依次执行，也不代表授权。
+
 在专机上，本机操作者可使用 `operator/launch.py`。先对只读策略使用 `workspace-stage` 登记已审核包；同一单目标策略中的 `actions=[]`、`experiment="project01"` 和专用管道必须匹配。另备仅本机可读的[操作员 profile](recovery.md)，其中 `baseline` 是**本次实验的当前锚点**，不是后续冷恢复时的保护祖先。两份文件都不能在运行中修改。模型只连接使用无派发动作策略的 MCP，不取得 profile、凭据库、签发程序或本机 Shell。
 
 ```text

@@ -20,7 +20,11 @@ class LaunchTests(TestCase):
             (root/name).mkdir()
         (root/'helper/VMHand.Local.exe').touch()
         (root/'input/Experiment.exe').write_bytes(b'fixture')
-        self.approved = workspace.stage(Engine(load(config)), 'lab', 'project01', root/'input')['sha256']
+        staged = workspace.stage(Engine(load(config)), 'lab', 'project01', root/'input')
+        self.approved = staged['sha256']
+        self.assertEqual(staged['requests'][2],'project01-run')
+        self.assertEqual(staged['cold_requests'],['project01-'+suffix for suffix in
+                         ('boot','before','session','push','pull','batch','after','clear','off')])
         self.profile = root/'profile.toml'
         self.profile.write_text(f'''vm="lab"
 baseline=3

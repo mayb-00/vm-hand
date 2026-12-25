@@ -99,7 +99,11 @@ def stage(engine, alias, key, folder):
     with ZipFile(io.BytesIO(data)) as archive:
         if 'Experiment.exe' in archive.namelist() and 'report.bin' not in [n.lower() for n in archive.namelist()]:
             sequence.insert(2, 'workspace_run')
-    return dict(**summary, sha256=hashlib.sha256(data).hexdigest(), requests=[request(key, s) for s in sequence])
+    result = dict(**summary, sha256=hashlib.sha256(data).hexdigest(), requests=[request(key, s) for s in sequence])
+    if 'workspace_run' in sequence:
+        from .experiment import STEPS as cold_steps
+        result['cold_requests'] = [key+suffix for _,suffix in cold_steps]
+    return result
 
 
 def request(key, action):
