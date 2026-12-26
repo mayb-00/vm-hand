@@ -10,7 +10,7 @@ def main():
     parser = argparse.ArgumentParser(prog='vm-hand', allow_abbrev=False)
     parser.add_argument('--config', type=Path, required=True)
     commands = parser.add_subparsers(dest='tool', required=True)
-    for name, fields in {'serve': (), 'inventory': (), 'guide': ('vm', 'goal'), 'inspect': ('vm',), 'probe': ('vm',), 'guest_panel': ('vm',),
+    for name, fields in {'serve': (), 'inventory': (), 'guide': ('vm', 'goal'), 'memory_margin': ('vm',), 'inspect': ('vm',), 'probe': ('vm',), 'guest_panel': ('vm',),
                          'guest_ping': ('vm',), 'guest_status': ('vm',),
                          'restore_review': ('vm', 'anchor', 'safety'),
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
@@ -34,6 +34,9 @@ def main():
         if name == 'deliver_goal':
             cmd.add_argument('--probe-id')
             cmd.add_argument('--expected-marker')
+        if name == 'memory_margin':
+            cmd.add_argument('--controller-mib', type=int, default=0)
+            cmd.add_argument('--seconds', type=int, default=0)
         if name == 'wait_experiment':
             cmd.add_argument('--seconds', type=int, default=30)
         if name == 'wait':

@@ -110,7 +110,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'plan_field', 'plan_form', 'form_result', 'verify_restoration', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'verify_adaptation', 'deliver_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'memory_margin', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'plan_field', 'plan_form', 'form_result', 'verify_restoration', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'verify_adaptation', 'deliver_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -203,6 +203,32 @@ class Engine:
         return {'targets': [{'vm': t.name, 'allowed': list(t.actions),
                              **({'experiment_id': t.experiment} if t.experiment else {})}
                             for t in self.policy.targets.values()]}
+
+    def memory_margin(self, vm, controller_mib=0, seconds=0):
+        """Observe headroom without creating a hold or authorizing any later operation."""
+        require(type(controller_mib) is int and 0 <= controller_mib <= 8192 and
+                type(seconds) is int and 0 <= seconds <= 120, 'invalid_memory_window')
+        self.policy.current()
+        floor = max(8192, self.policy.target(vm).min_free_mib)
+        low = high = available_mib()
+        start = last = time.monotonic()
+        samples, below = 1, int(low < floor)
+        budget = int(low < floor + controller_mib)
+        while last - start < seconds:
+            time.sleep(1)
+            current = available_mib()
+            tick = time.monotonic()
+            require(0 < tick - last < 4, 'sampling_gap')
+            last = tick
+            low, high = min(low, current), max(high, current)
+            below += int(current < floor)
+            budget += int(current < floor + controller_mib)
+            samples += 1
+        self.policy.current()
+        return dict(vm=vm, minimum_mib=low, maximum_mib=high, samples=samples, below_floor=below,
+                    elapsed_ms=int((last-start)*1000), floor_mib=floor, controller_mib=controller_mib,
+                    margin_mib=low-floor-controller_mib, below_budget=budget, fresh_window_required=True,
+                    boot_authorized=False, dispatched=False)
 
     def guide(self, vm, goal, request_id=None):
         from .guide import suggest

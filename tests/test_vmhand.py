@@ -613,6 +613,26 @@ class Evidence(TestCase):
         self.assertEqual(headroom(8192,lambda:9000,iter(range(121)).__next__,calls.append,check=lambda:None),9000)
         self.assertEqual(len(calls),120)
 
+    def test_read_only_memory_margin(self):
+        with fixture(False) as cfg:
+            e=Engine(load(cfg))
+            for available,extra,margin in [(8191,0,-1),(8192,0,0),(8193,0,1),(8193,512,-511),(8704,512,0),(9216,512,512)]:
+                with patch('vmhand.engine.available_mib',return_value=available):
+                    row=e.memory_margin('lab',extra)
+                    self.assertEqual(row['margin_mib'],margin)
+                    self.assertEqual(row['below_budget'],int(margin<0))
+                    self.assertEqual(row['below_floor'],int(available<8192))
+                    self.assertFalse(row['boot_authorized'] or row['dispatched'])
+                    self.assertTrue(row['fresh_window_required'])
+            with patch('vmhand.engine.available_mib',side_effect=[9000,8000,9500]), patch('vmhand.engine.time.monotonic',side_effect=[0,1,2]), patch('vmhand.engine.time.sleep'):
+                row=e.memory_margin('lab',10,2)
+                self.assertEqual((row['samples'],row['below_floor'],row['margin_mib']),(3,1,-202))
+            with patch('vmhand.engine.available_mib',return_value=9000), patch('vmhand.engine.time.monotonic',side_effect=[0,4]), patch('vmhand.engine.time.sleep'), self.assertRaisesRegex(Denied,'sampling_gap'):
+                e.memory_margin('lab',0,2)
+            for args in [(-1,0),(True,0),(0,121),(0,-1)]:
+                with self.assertRaises(Denied):e.memory_margin('lab',*args)
+            self.assertFalse(list(e.policy.state.iterdir()))
+
     def test_headroom(self):
         self.assertEqual(headroom(8192, lambda: 8192, iter(range(121)).__next__, lambda _: None), 8192)
         with self.assertRaisesRegex(Denied, 'sampling_gap'):
@@ -629,7 +649,7 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','collect_results','experiment_report','installation_result','plan_field','plan_form','form_result','verify_restoration','follow_goal','verify_adaptation','deliver_goal','diagnose','wait_experiment','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','memory_margin','probe','wait','plan','receipt','reconcile','collect_results','experiment_report','installation_result','plan_field','plan_form','form_result','verify_restoration','follow_goal','verify_adaptation','deliver_goal','diagnose','wait_experiment','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)

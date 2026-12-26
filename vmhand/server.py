@@ -23,6 +23,11 @@ def server(engine):
         return engine.call('inventory')
 
     @app.tool(annotations=read)
+    async def memory_margin(vm: str, controller_mib: int = 0, seconds: int = 0) -> dict[str, Any]:
+        """Observe spare MiB after optional extra controller budget for 0–120 seconds. Never authorizes boot."""
+        return await to_thread(engine.call, 'memory_margin', vm=vm, controller_mib=controller_mib, seconds=seconds)
+
+    @app.tool(annotations=read)
     async def guide(vm: str, goal: Intent, request_id: str | None = None) -> dict[str, Any]:
         """Suggest a read-only next call. For recover pass the original request ID. For experiment use the invited ID or pass the original experiment ID as request_id."""
         return await to_thread(engine.call, 'guide', vm=vm, goal=goal, request_id=request_id)
