@@ -97,7 +97,23 @@ class Studies(TestCase):
             if name=='issue':return dict(issue=Mock())
             return real(name)
         with patch.dict(run.__globals__,component=parts),patch('vmhand.queue.signal') as signal:
+            self.args.accept_public_field_review='a'*64
+            with self.assertRaisesRegex(Denied,'unexpected_field_review'):run(self.args)
+            self.args.accept_public_field_review=None
+            old=run(self.args)
+            self.args.approve_study=self.args.accept_public_field_review=old['approval_sha256']
+            with self.assertRaisesRegex(Denied,'unexpected_field_review'):run(self.args)
+            self.args.operation=adaptation.ROUNDTRIP
+            self.args.approve_study=self.args.accept_public_field_review=None
             review=run(self.args)
+            self.assertEqual(review['contract']['required_review'],[
+                'public_static_captions','safe_to_clear','input_notification_effects_reviewed',
+                'no_automatic_external_effects','synthetic_may_remain_on_failure'])
+            self.args.approve_study=review['approval_sha256']
+            for stale in (None,old['approval_sha256']):
+                self.args.accept_public_field_review=stale
+                with self.assertRaisesRegex(Denied,'explicit_field_review_required'):run(self.args)
+            self.args.accept_public_field_review=review['approval_sha256']
             job.offer.assert_not_called()
             self.args.approve_study=review['approval_sha256']
             self.args.cold_memory_wait=240

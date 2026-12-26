@@ -78,9 +78,10 @@ static class SurfacePlan {
                 plan.Steps[0]=new Step { Kind=row[0],Label=row[1],Options=labels,Id=original,Index=trial };
                 return plan;
             }
-            if (row[0]=="probe-field") {
+            if (row[0]=="probe-field" || row[0]=="field-roundtrip") {
                 Check(lines.Length==2 && plan.Window[0]=="projection" && row.Length==3 && row[1].Length<=100 &&
                       Regex.IsMatch(row[2],@"\AVMHand-[A-Za-z0-9]{1,24}\z"));
+                if(row[0]=="field-roundtrip") Check(row[1]==row[1].Trim() && row[2]=="VMHand-"+plan.Window[3].Substring(0,12));
                 plan.Steps[0]=new Step { Kind=row[0],Label=row[1],Value=row[2] };
                 return plan;
             }
@@ -127,6 +128,9 @@ static class SurfacePlan {
                         case "radio-roundtrip":
                             app.RadioRoundTrip(step.Label,step.Options,step.Id,step.Index);
                             result.Append("radio-restored\n");break;
+                        case "field-roundtrip":
+                            app.RoundTripField(step.Label,step.Value,head[3]);
+                            result.Append("field-restored\n");break;
                         case "probe-field":
                             app.ProbeField(step.Label,step.Value);
                             result.Append("field-verified\n");break;

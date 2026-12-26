@@ -39,8 +39,17 @@ class DiscoveryTests(unittest.TestCase):
         for bad in (None,'wrong','d'*64):
             with self.assertRaisesRegex(Denied,'target_mismatch'):probe_options(e,'lab','survey01',bad)
         rows.extend([dict(rows[0],index=3,control_id=6),dict(rows[1],index=4,control_id=7)])
-        self.assertEqual(options()['next_step'],'stop')
+        self.assertEqual(options()['next_step'],'review_public_intent')
         self.assertEqual(options()['options'][0]['state'],'ambiguous')
+        self.assertEqual(options()['options'][1]['state'],'needs_semantic_check')
+        from vmhand import adaptation
+        with self.assertRaisesRegex(Denied,'selection_not_unique'):
+            adaptation.recipe(e,'lab','survey01','Search',adaptation.FIELD)
+        new,files,selection=adaptation.recipe(e,'lab','survey01','Search',adaptation.ROUNDTRIP)
+        self.assertEqual(selection['candidate_pairs'],[[1,2],[3,4]])
+        self.assertEqual(selection['transition'],'empty-synthetic-empty')
+        self.assertIn(b'\nfield-roundtrip\tSearch\tVMHand-cccccccccccc\n',files[0][1])
+        self.assertEqual(new['expected_report_sha256'],sha256(b'field-restored\n').hexdigest())
         self.assertEqual(plan_field(e,'lab','survey01','Search')['candidate_pairs'],[[1,2],[3,4]])
         e.apply.assert_not_called()
         for label in ['','\nnext','A\tB','a\u200b','a'*101]:

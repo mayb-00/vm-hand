@@ -171,7 +171,9 @@ def probe_options(engine,vm,experiment_id,target_sha256):
         state='absent' if not count else 'ambiguous' if unique and count>1 else 'needs_semantic_check'
         options.append(dict(operation=operation,structural_count=count,state=state,required=required))
     if contract==CONTRACT:
-        add(adaptation.FIELD,field_candidates(status['controls']),['public_label','empty_nonsecret_edit','no_submission'])
+        fields=field_candidates(status['controls'])
+        add(adaptation.FIELD,fields,['public_label','empty_nonsecret_edit','no_submission'])
+        add(adaptation.ROUNDTRIP,fields,['unique_public_label','empty_nonsecret_edit','safe_to_clear','no_submission'],unique=False)
     else:
         nodes=status['automation']
         add(adaptation.CHECKBOX,checkbox_candidates(nodes,False),['public_label','disposable_target','initially_off'])
@@ -183,7 +185,7 @@ def probe_options(engine,vm,experiment_id,target_sha256):
                 next_step='review_public_intent' if any(o['state']=='needs_semantic_check' for o in options) else 'stop')
 
 
-def plan_field(engine,vm,experiment_id,label):
+def plan_field(engine,vm,experiment_id,label,*,restore=False):
     """Draft only. Never write a file, register an invitation or dispatch a command."""
     validate_label(label)
     proof=engine.experiment_report(vm,experiment_id)
@@ -195,7 +197,9 @@ def plan_field(engine,vm,experiment_id,label):
     target=discovery_target(engine,vm,experiment_id,proof)
     projection=status['report_sha256']
     sample='VMHand-'+projection[:12]
-    plan=f'projection\tTarget.exe\t{target}\t{projection}\nprobe-field\t{label}\t{sample}\n'
+    operation='field-roundtrip' if restore else 'probe-field'
+    receipt=b'field-restored\n' if restore else b'field-verified\n'
+    plan=f'projection\tTarget.exe\t{target}\t{projection}\n{operation}\t{label}\t{sample}\n'
     require(engine.experiment_report(vm,experiment_id)==proof,'ledger_changed')
     return dict(dispatched=False,requires_review=True,match='not_tested',candidate_pairs=[list(pair) for pair in pairs],
-                target_sha256=target,surface_tsv=plan,expected_report_sha256=hashlib.sha256(b'field-verified\n').hexdigest())
+                target_sha256=target,surface_tsv=plan,expected_report_sha256=hashlib.sha256(receipt).hexdigest())

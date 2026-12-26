@@ -94,6 +94,9 @@ namespace VmHand.Sdk {
         public void RadioRoundTrip(string label,string[] options,int original,int trial) {
             if (label!="Scale" || options.Length!=2 || options[0]!="Auto" || original!=0 || trial!=1) throw new Exception();
         }
+        public void RoundTripField(string name,string sample,string projection) {
+            if(name!="Search" || sample!="VMHand-"+projection.Substring(0,12)) throw new Exception();
+        }
         public void ProbeField(string label,string sample) {
             if (label!="Search" || sample!="VMHand-abc123") throw new Exception();
         }
@@ -117,6 +120,9 @@ namespace VmHand.Sdk {
         for n,(rows,launched,expected) in enumerate([
                 (first+digest+'\nradio-roundtrip\tScale\t0\t1\tAuto\tSmall\n',True,'radio-restored\n'),
                 (first+digest+'\nprobe-field\tSearch\tVMHand-abc123\n',True,'field-verified\n'),
+                (first+digest+'\nfield-roundtrip\tSearch\tVMHand-'+digest[:12]+'\n',True,'field-restored\n'),
+                (first+digest+'\nfield-roundtrip\tSearch\tVMHand-abc123\n',False,None),
+                (first+digest+'\nfield-roundtrip\tSearch\tVMHand-'+digest[:12]+'\n'+LAST,False,None),
                 (first+digest+'\n'+LAST,True,'Done\n'),
                 (first+'b'*64+'\n'+LAST,True,None),
                 (ACTIONS+CAPTURE,False,None),

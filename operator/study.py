@@ -72,9 +72,14 @@ def run(args):
     approval=adaptation.sha(raw_approval)
     marker=reader.paths(vm,key)[0].with_suffix('.approval')
     require(not os.path.lexists(marker),'workspace_conflict')
+    field_ack=getattr(args,'accept_public_field_review',None)
+    if args.approve_study is None or args.operation!=adaptation.ROUNDTRIP:
+        require(field_ack is None,'unexpected_field_review')
     if args.approve_study is None:
         return dict(**review,approval_sha256=approval)
     require(args.approve_study==approval,'approval_mismatch')
+    if args.operation==adaptation.ROUNDTRIP:
+        require(field_ack==approval,'explicit_field_review_required')
     issue=component('issue')['issue']
     left.current();right.current()
     adapt['precommit'](reader,record,contract)
@@ -110,11 +115,13 @@ def main():
         cli.add_argument('--'+name,type=Path,required=True)
     for name in ('target-sha256','reviewed-sha256','label'):
         cli.add_argument('--'+name,required=True)
-    cli.add_argument('--operation',choices=(adaptation.FIELD,*adaptation.TOGGLES),required=True)
+    cli.add_argument('--operation',choices=(adaptation.FIELD,adaptation.ROUNDTRIP,*adaptation.TOGGLES),required=True)
     cli.add_argument('--dedicated-console',type=Path)
     cli.add_argument('--accept-auditable-hid-profile-sha256')
     cli.add_argument('--cold-memory-wait',type=int)
     cli.add_argument('--approve-study')
+    cli.add_argument('--accept-public-field-review',metavar='APPROVAL_SHA256',
+                     help='Confirm public static captions, safe clearing, reviewed EN_UPDATE/EN_CHANGE notifications on both write and clear, no automatic external effects and possible residue on failure.')
     cli.add_argument('vm')
     cli.add_argument('study_id')
     try:

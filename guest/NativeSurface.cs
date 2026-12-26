@@ -160,9 +160,9 @@ namespace VmHand.Sdk {
             } while (clock.ElapsedMilliseconds<timeoutMs);
             throw new TimeoutException();
         }
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 #if SURFACE_UIA
 #if SURFACE_CHECKBOX
-        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         public void VerifyCheckbox(string projection,int index,string label,string groupName=null) {
             var clock=Stopwatch.StartNew();
             Action guard=delegate {
@@ -353,6 +353,43 @@ namespace VmHand.Sdk {
             FillVerified(id,sample,edit);
             Thread.Sleep(200);
             Check(LabeledEdit(label)==edit && Text(edit)==sample);
+        }
+        public void RoundTripField(string label,string sample,string projection) {
+#if !SURFACE_INTERACTIVE
+            throw new InvalidOperationException();
+#else
+            Check(!String.IsNullOrWhiteSpace(label) && label.Length<=100 && label.Trim()==label &&
+                  Regex.IsMatch(sample,@"\AVMHand-[a-f0-9]{12}\z") && sample=="VMHand-"+projection.Substring(0,12));
+            var clock=Stopwatch.StartNew();
+            var pinned=SampleControls();
+            IntPtr edit=LabeledEdit(label);
+            int i=pinned.FindIndex(n=>n.handle==edit);
+            Check(i>0 && pinned[i-1].parent==0 && pinned[i-1].role=="label" && pinned[i-1].enabled &&
+                  pinned[i].parent==0 && pinned[i].role=="edit" && pinned[i].enabled);
+            IntPtr caption=pinned[i-1].handle;
+            Action<string> confirm=delegate(string expected) {
+                Guard();Check(GetForegroundWindow()==root);
+                var current=SampleControls();Check(current.Count==pinned.Count);
+                for(int j=0;j<current.Count;j++) Check(current[j].Equals(pinned[j]));
+                using(var hash=System.Security.Cryptography.SHA256.Create()) {
+                    var digest=hash.ComputeHash(Encoding.ASCII.GetBytes("VHC1\n"+DescribeControls()));
+                    Check(BitConverter.ToString(digest).Replace("-","").ToLowerInvariant()==projection);
+                }
+                Check(LabeledEdit(label)==edit && GetWindow(caption,2)==edit &&
+                      VisibleLabel(Text(caption),GetWindowLong(caption,-16))==label &&
+                      (GetWindowLong(edit,-16)&0x824)==0 && Send(edit,0xd2,0,Zero)==Zero &&
+                      (int)Send(edit,14,0,Zero)==expected.Length && (expected.Length==0 || Text(edit)==expected));
+                Guard();Check(GetForegroundWindow()==root && clock.ElapsedMilliseconds<12000);
+            };
+            string prior="";
+            foreach(string next in new[]{sample,""}) {
+                confirm(prior);Thread.Sleep(100);confirm(prior);
+                IntPtr data=Marshal.StringToHGlobalUni(next);
+                try { Check(Send(edit,12,0,data)!=Zero); } finally { Marshal.FreeHGlobal(data); }
+                Thread.Sleep(150);prior=next;
+            }
+            confirm("");Thread.Sleep(100);confirm("");
+#endif
         }
         public void FillEmpty(int id,string value) { FillVerified(id,value,Zero); }
         void FillVerified(int id,string value,IntPtr required) {

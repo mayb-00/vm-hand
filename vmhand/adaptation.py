@@ -24,17 +24,24 @@ def read(path,limit):
 
 
 FIELD = 'probe-field'
+ROUNDTRIP = 'field-roundtrip'
 CHECKBOX = 'disposable-checkbox'
 GROUP = 'disposable-group-checkbox'
 TOGGLES = (CHECKBOX,GROUP)
 
 
 def assertion(operation):
-    return {GROUP:'group_checkbox_off_on_off',CHECKBOX:'checkbox_off_on_off',FIELD:'synthetic_field_readback'}[operation]
+    return {ROUNDTRIP:'field_empty_restored',GROUP:'group_checkbox_off_on_off',CHECKBOX:'checkbox_off_on_off',FIELD:'synthetic_field_readback'}[operation]
 
 
 def terms(operation):
-    require(operation in (FIELD,*TOGGLES),'invalid_adaptation')
+    require(operation in (FIELD,ROUNDTRIP,*TOGGLES),'invalid_adaptation')
+    if operation==ROUNDTRIP:
+        return dict(schema='vmhand-field-roundtrip-1',operation=operation,selection='unique-exact-public-label',
+                    transition='empty-synthetic-empty',max_writes=2,submit=False,
+                    required_review=['public_static_captions','safe_to_clear','input_notification_effects_reviewed',
+                                     'no_automatic_external_effects',
+                                     'synthetic_may_remain_on_failure'])
     if operation==GROUP:
         return dict(schema='vmhand-group-checkbox-contract-1',operation=operation,
                     selection='unique-enabled-named-group-and-checkbox',disposable_target=True,
@@ -56,6 +63,10 @@ def recipe(engine,vm,source,label,operation):
         if operation==GROUP:
             return draft,files,dict(candidate_pairs=draft['candidate_pairs'],transition='off-on-off')
         return draft,files,dict(candidate_index=draft['candidate_index'],transition='off-on-off')
+    if operation==ROUNDTRIP:
+        draft=controls.plan_field(engine,vm,source,label,restore=True)
+        return draft,[('surface.tsv',draft['surface_tsv'].encode())],dict(candidate_pairs=draft['candidate_pairs'],
+                    transition='empty-synthetic-empty')
     draft=controls.plan_field(engine,vm,source,label)
     require(len(draft['candidate_pairs'])==1,'selection_not_unique')
     return draft,[('surface.tsv',draft['surface_tsv'].encode())],dict(pair=draft['candidate_pairs'][0])
