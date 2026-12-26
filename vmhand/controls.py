@@ -172,6 +172,41 @@ def field_candidates(rows):
             and 1<=b['control_id']<=65535]
 
 
+_UIA_ROLES = ('button calendar checkbox combo edit link image listitem list menu menubar menuitem '
+              'progress radio scroll slider spinner status tab tabitem text toolbar tooltip tree treeitem '
+              'custom group thumb datagrid dataitem document splitbutton window pane header headeritem '
+              'table titlebar separator semanticzoom appbar').split()
+
+
+def ui_map(engine,vm,experiment_id,target_sha256):
+    """Compact historical view. An index has meaning only within this exact projection."""
+    import json
+    proof=engine.experiment_report(vm,experiment_id)
+    original=json.dumps(proof,sort_keys=True,allow_nan=False)
+    status=proof['experiment'];contract=status.get('contract')
+    require(proof['review_required'] is False and status.get('execution')=='interactive' and
+            contract in (CONTRACT,AUTOMATION),'verified_discovery_required')
+    require(type(target_sha256) is str and discovery_target(engine,vm,experiment_id,proof)==target_sha256,
+            'target_mismatch')
+    rows=[]
+    if contract==AUTOMATION:
+        flags=['invoke','value','toggle','selection']
+        for node in status['automation']:
+            mask=sum(1<<i for i,name in enumerate(flags) if node[name+'_available'])
+            rows.append([node['index'],node['parent'],_UIA_ROLES[node['type_id']-50000],node['enabled'],mask])
+    else:
+        flags=['duplicate_id']
+        for node in status['controls']:
+            rows.append([node['index'],node['parent'],node['role'],node['enabled'],int(node['duplicate'])])
+    require(1<=len(rows)<=128 and json.dumps(engine.experiment_report(vm,experiment_id),sort_keys=True,
+            allow_nan=False)==original,'ledger_changed')
+    return dict(schema='ui-map-v1',vm=vm,experiment_id=experiment_id,contract=contract,
+                target_sha256=target_sha256,projection_sha256=status['report_sha256'],
+                columns=['index','parent','role','enabled','mask'],bits_low_first=flags,
+                root_parent=-1 if contract==AUTOMATION else 0,rows=rows,scope='recorded_projection_only',
+                live=False,match='not_tested',action_authorized=False,dispatched=False,retry_authorized=False)
+
+
 def probe_options(engine,vm,experiment_id,target_sha256):
     """Narrow structural choices, not semantic matches or permission to start a study."""
     from . import adaptation

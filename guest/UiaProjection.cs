@@ -117,15 +117,18 @@ namespace VmHand.Sdk {
             internal Node checkbox,group;
             internal int selected=-1,groupIndex=-1;
 #endif
+            readonly Action checkpoint;
+            internal Sample(Action checkpoint=null) { this.checkpoint=checkpoint ?? delegate {}; }
             int count;
             static int Bit(bool flag) { return flag ? 1 : 0; }
             internal void Visit(Node node,int pid,int parent,int depth) {
+                checkpoint();
                 Check(node!=null && depth<=MaxDepth && identities.Count<MaxNodes && node.ProcessId==pid);
                 int[] id=node.Identity;
                 Check(id!=null && id.Length>0 && id.Length<=64);
                 string key=String.Join(",",Array.ConvertAll(id,n=>n.ToString(CultureInfo.InvariantCulture)));
                 Check(seen.Add(key));
-                bool password=node.Password;
+                checkpoint();bool password=node.Password;checkpoint();
                 identities.Add(parent.ToString(CultureInfo.InvariantCulture)+(password ? "p" : ":")+key);
                 if (password) { Check(depth!=0);return; }
                 int index=count++, type=node.TypeId;
@@ -151,25 +154,31 @@ namespace VmHand.Sdk {
                 rows.AppendFormat(CultureInfo.InvariantCulture,"{0} {1} {2} {3} {4} {5} {6} {7}\n",
                     index,parent,type,Bit(enabled),Bit(node.InvokeAvailable),Bit(node.ValueAvailable),
                     Bit(toggle),Bit(node.SelectionAvailable));
-                for (Node child=node.First();child!=null;child=child.Next()) Visit(child,pid,index,depth+1);
+                checkpoint();
+                for (Node child=node.First();child!=null;child=child.Next()) {
+                    Visit(child,pid,index,depth+1);checkpoint();
+                }
+                checkpoint();
             }
         }
 
 #if SURFACE_CHECKBOX
         // Synchronous on the runner MTA. Never leave a detached worker able to toggle later.
-        internal static void Sequence(Func<ToggleState,Action> confirm,Action settle) {
+        internal static void Sequence(Func<ToggleState,Action> confirm,Action settle,Action checkpoint=null) {
+            if(checkpoint==null) checkpoint=Deadline(12000);
             foreach(ToggleState state in new[]{ToggleState.Off,ToggleState.On}) {
                 confirm(state);settle();
                 Action change=confirm(state);
-                change();settle();
+                checkpoint();change();settle();
             }
-            confirm(ToggleState.Off);settle();confirm(ToggleState.Off);
+            confirm(ToggleState.Off);settle();confirm(ToggleState.Off);checkpoint();
         }
         internal static void VerifyCheckbox(IntPtr root,int pid,string digest,int index,string label,Action guard,string groupName=null) {
             Sample pinned=null;
+            Action checkpoint=Deadline(12000);
             Sequence(delegate(ToggleState expected) {
                 guard();Owned(root,pid);
-                var current=new Sample {groupName=groupName,controlName=label};
+                var current=new Sample(checkpoint) {groupName=groupName,controlName=label};
                 current.Visit(new Control(AutomationElement.FromHandle(root),root,pid,true),pid,-1,0);
                 Check(current.checkbox!=null && (groupName==null ? current.selected==index : current.group!=null && index==-1));
                 if(pinned==null) {
@@ -185,16 +194,22 @@ namespace VmHand.Sdk {
                 if(groupName!=null) ((Control)current.group).ConfirmGroup(groupName);
                 var pattern=((Control)current.checkbox).Confirm(label,expected);
                 guard();return pattern.Toggle;
-            },delegate {System.Threading.Thread.Sleep(120);});
+            },delegate {checkpoint();System.Threading.Thread.Sleep(120);checkpoint();},checkpoint);
         }
 #endif
-        internal static string Stable(Func<Node> open,int pid) {
+        static Action Deadline(int ms) {
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            return delegate { Check(clock.ElapsedMilliseconds<ms); };
+        }
+        internal static string Stable(Func<Node> open,int pid,Action checkpoint=null) {
             Check(pid>0);
-            var a=new Sample();a.Visit(open(),pid,-1,0);
-            var b=new Sample();b.Visit(open(),pid,-1,0);
+            // Both observations share one budget. Never publish a truncated prefix.
+            if(checkpoint==null) checkpoint=Deadline(5000);
+            checkpoint();var a=new Sample(checkpoint);a.Visit(open(),pid,-1,0);
+            checkpoint();var b=new Sample(checkpoint);b.Visit(open(),pid,-1,0);
             Check(a.identities.Count==b.identities.Count && a.rows.Equals(b.rows));
             for (int i=0;i<a.identities.Count;i++) Check(a.identities[i]==b.identities[i]);
-            return a.rows.ToString();
+            checkpoint();return a.rows.ToString();
         }
         // Only accepts our own stable projection. Chrome and descendants of title bars
         // never count as evidence of an accessible application control.

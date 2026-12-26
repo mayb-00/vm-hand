@@ -102,6 +102,14 @@ class AutomationReports(TestCase):
         with self.assertRaisesRegex(Denied,'checkbox_not_unique'):draft()
         from vmhand import adaptation
         status['automation']=rows+[dict(rows[1],index=3,parent=1),dict(rows[2],index=4,parent=3)]
+        mapped=controls.ui_map(e,'lab','survey01',target)
+        self.assertEqual(mapped['rows'][2],[2,1,'checkbox',True,4]);self.assertEqual(mapped['root_parent'],-1)
+        self.assertFalse(mapped['live'] or mapped['action_authorized'] or mapped['dispatched'])
+        self.assertEqual(len(controls._UIA_ROLES),41)
+        with self.assertRaisesRegex(Denied,'target_mismatch'):controls.ui_map(e,'lab','survey01','0'*64)
+        e.experiment_report.side_effect=[proof,dict(proof,review_required=0)]
+        with self.assertRaisesRegex(Denied,'ledger_changed'):controls.ui_map(e,'lab','survey01',target)
+        e.experiment_report.side_effect=None
         options=controls.probe_options(e,'lab','survey01',target)
         self.assertEqual([(o['structural_count'],o['state']) for o in options['options']],
                          [(2,'ambiguous'),(2,'needs_semantic_check')])

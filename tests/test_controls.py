@@ -32,7 +32,12 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(draft['candidate_pairs'],[[1,2]])
         self.assertFalse(draft['dispatched'])
         self.assertIn('probe-field\tSearch\tVMHand-'+'c'*12+'\n',draft['surface_tsv'])
-        from vmhand.controls import probe_options
+        from vmhand.controls import probe_options,ui_map
+        rows[:]=decode(b'VHC1\n1 0 4 group 1 0\n2 1 7 button 1 1\n3 1 7 button 0 1\n')
+        view=ui_map(e,'lab','survey01',target)
+        self.assertEqual(view['rows'],[[1,0,'group',True,0],[2,1,'button',True,1],[3,1,'button',False,1]])
+        self.assertEqual(view['bits_low_first'],['duplicate_id'])
+        rows[:]=decode(b'VHC1\n1 0 4 label 1 0\n2 0 5 edit 1 0\n')
         def options():return probe_options(e,'lab','survey01',target)
         self.assertEqual(options()['scope'],'automatic_derivation_only')
         self.assertEqual(options()['next_step'],'review_public_intent')

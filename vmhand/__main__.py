@@ -15,7 +15,7 @@ def main():
                          'restore_review': ('vm', 'anchor', 'safety'),
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
                          'collect_results': ('vm', 'experiment_id'), 'export-results': ('vm', 'experiment_id'),
-                         'experiment_report': ('vm', 'experiment_id'), 'installation_result': ('vm', 'experiment_id'), 'form_result': ('vm','experiment_id'), 'verify_restoration': ('vm','experiment_id','probe_id'), 'probe_options': ('vm', 'experiment_id', 'target_sha256'), 'plan_field': ('vm', 'experiment_id', 'label'), 'plan_checkbox': ('vm', 'experiment_id', 'label'), 'diagnose': ('vm', 'experiment_id'),
+                         'experiment_report': ('vm', 'experiment_id'), 'installation_result': ('vm', 'experiment_id'), 'form_result': ('vm','experiment_id'), 'verify_restoration': ('vm','experiment_id','probe_id'), 'ui_map': ('vm', 'experiment_id', 'target_sha256'), 'probe_options': ('vm', 'experiment_id', 'target_sha256'), 'plan_field': ('vm', 'experiment_id', 'label'), 'plan_checkbox': ('vm', 'experiment_id', 'label'), 'diagnose': ('vm', 'experiment_id'),
                          'plan_research': ('vm','research_id','goal','tasks'),
                          'research_report': ('vm','research_id','goal','tasks','approvals'),
                          'plan_study': ('vm','study_id','goal','operation','label','target_sha256'),

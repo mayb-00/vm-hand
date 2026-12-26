@@ -109,6 +109,11 @@ def server(engine):
                                label=label,target_sha256=target_sha256,approval_sha256=approval_sha256)
 
     @app.tool(annotations=read)
+    async def ui_map(vm: str, experiment_id: str, target_sha256: str) -> dict[str, Any]:
+        """Compact verified Win32 or UIA tree with readable roles. Historical indices, not live handles or consent."""
+        return await to_thread(engine.call,'ui_map',vm=vm,experiment_id=experiment_id,target_sha256=target_sha256)
+
+    @app.tool(annotations=read)
     async def probe_options(vm: str, experiment_id: str, target_sha256: str) -> dict[str, Any]:
         """Read automatic derivation options for an independently identified target. Not approval or dispatch."""
         return await to_thread(engine.call,'probe_options',vm=vm,experiment_id=experiment_id,target_sha256=target_sha256)

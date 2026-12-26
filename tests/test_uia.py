@@ -57,6 +57,14 @@ sealed class Fake : UiaProjection.Node {
         throw new Exception("unexpected acceptance");
     }
     static void TestTransitions() {
+        for(int expire=1;expire<=3;expire++) {
+            int calls=0,writes=0;
+            try {
+                UiaProjection.Sequence(delegate(ToggleState expected) {return delegate {writes++;};},
+                    delegate {},delegate {if(++calls==expire) throw new TimeoutException();});
+                throw new Exception("late acceptance");
+            } catch(TimeoutException) {if(writes!=expire-1) throw new Exception("late mutation");}
+        }
         for(int fail=-1;fail<8;fail++) {
             int reads=0, changes=0;
             ToggleState state=ToggleState.Off;
@@ -120,7 +128,19 @@ sealed class Fake : UiaProjection.Node {
         for (int i=1;i<=13;i++) tail=tail.child=new Fake(i);
         Reject(f,f);
         f=new Fake(0); tail=f.child=new Fake(1);
-        for (int i=2;i<=128;i++) tail=tail.sibling=new Fake(i) { secret=true };
+        for (int i=2;i<128;i++) {
+            if(i>=126) UiaProjection.Stable(delegate { return f; },17);
+            tail=tail.sibling=new Fake(i) { secret=true };
+        }
+        UiaProjection.Stable(delegate { return f; },17);
+        int passes=0,ticks=0;
+        try {
+            UiaProjection.Stable(delegate {passes++;return f;},17,delegate {
+                if(passes==2 && ++ticks==5) throw new TimeoutException();
+            });
+            throw new Exception("truncated sample accepted");
+        } catch(TimeoutException) {if(passes!=2) throw new Exception();}
+        tail.sibling=new Fake(128);
         Reject(f,f);
     }
 }
