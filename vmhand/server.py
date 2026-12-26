@@ -99,6 +99,11 @@ def server(engine):
                                label=label,target_sha256=target_sha256,approval_sha256=approval_sha256)
 
     @app.tool(annotations=read)
+    async def probe_options(vm: str, experiment_id: str, target_sha256: str) -> dict[str, Any]:
+        """Read automatic derivation options for an independently identified target. Not approval or dispatch."""
+        return await to_thread(engine.call,'probe_options',vm=vm,experiment_id=experiment_id,target_sha256=target_sha256)
+
+    @app.tool(annotations=read)
     async def plan_checkbox(vm: str, experiment_id: str, label: str) -> dict[str, Any]:
         """Draft only: one reviewed UIA checkbox with a public label. No interaction or staging."""
         return await to_thread(engine.call, 'plan_checkbox', vm=vm, experiment_id=experiment_id, label=label)

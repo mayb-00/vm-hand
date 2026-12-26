@@ -81,6 +81,13 @@ class AutomationReports(TestCase):
         with self.assertRaisesRegex(Denied,'checkbox_not_unique'):draft()
         from vmhand import adaptation
         status['automation']=rows+[dict(rows[1],index=3,parent=1),dict(rows[2],index=4,parent=3)]
+        options=controls.probe_options(e,'lab','survey01',target)
+        self.assertEqual([(o['structural_count'],o['state']) for o in options['options']],
+                         [(2,'ambiguous'),(2,'needs_semantic_check')])
+        self.assertEqual(options['match'],'not_tested')
+        self.assertNotIn('Preview',str(options))
+        self.assertNotIn('VHT',str(options))
+        self.assertFalse(options['dispatched'] or options['retry_authorized'])
         grouped,files,selection=adaptation.recipe(e,'lab','survey01','Paper::Preview',adaptation.GROUP)
         self.assertEqual(selection['candidate_pairs'],[[1,2],[3,4]])
         self.assertEqual(grouped['match'],'not_tested')
@@ -88,12 +95,15 @@ class AutomationReports(TestCase):
         self.assertNotEqual(grouped['expected_report_sha256'],result['expected_report_sha256'])
         for label in ('Paper','Paper:::Preview','::Text','A:: B','A::B::C'):
             with self.assertRaises(Denied):controls.group_labels(label)
+        status['automation']=[rows[0],dict(rows[1],enabled=False),rows[2]]
+        self.assertEqual(controls.probe_options(e,'lab','survey01',target)['next_step'],'stop')
         status['automation']=rows
         with self.assertRaises(Denied):controls.plan_checkbox(e,'lab','survey01','A\tB')
         e.experiment_report.side_effect=[proof,dict(proof,review_required=True)]
         with self.assertRaisesRegex(Denied,'ledger_changed'):draft()
         e.experiment_report.side_effect=None
         path.write_bytes(b'changed')
+        with self.assertRaisesRegex(Denied,'workspace_mismatch'):controls.probe_options(e,'lab','survey01',target)
         with self.assertRaisesRegex(Denied,'workspace_mismatch'):draft()
         e.apply.assert_not_called()
 

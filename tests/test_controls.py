@@ -32,6 +32,16 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(draft['candidate_pairs'],[[1,2]])
         self.assertFalse(draft['dispatched'])
         self.assertIn('probe-field\tSearch\tVMHand-'+'c'*12+'\n',draft['surface_tsv'])
+        from vmhand.controls import probe_options
+        def options():return probe_options(e,'lab','survey01',target)
+        self.assertEqual(options()['scope'],'automatic_derivation_only')
+        self.assertEqual(options()['next_step'],'review_public_intent')
+        for bad in (None,'wrong','d'*64):
+            with self.assertRaisesRegex(Denied,'target_mismatch'):probe_options(e,'lab','survey01',bad)
+        rows.extend([dict(rows[0],index=3,control_id=6),dict(rows[1],index=4,control_id=7)])
+        self.assertEqual(options()['next_step'],'stop')
+        self.assertEqual(options()['options'][0]['state'],'ambiguous')
+        self.assertEqual(plan_field(e,'lab','survey01','Search')['candidate_pairs'],[[1,2],[3,4]])
         e.apply.assert_not_called()
         for label in ['','\nnext','A\tB','a\u200b','a'*101]:
             with self.assertRaises(Denied):

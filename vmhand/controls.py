@@ -98,18 +98,9 @@ def group_labels(selector):
     return parts
 
 
-def plan_checkbox(engine,vm,experiment_id,label,*,grouped=False):
-    """Draft an off/on/off check, never identify a control from its type alone."""
-    from .workspace import LIMIT,paths
-    validate_label(label)
-    proof=engine.experiment_report(vm,experiment_id)
-    status=proof['experiment']
-    require(not proof['review_required'] and status.get('contract')==AUTOMATION and
-            status.get('execution')=='interactive','verified_discovery_required')
+def checkbox_candidates(nodes,grouped):
     containers, candidates, groups = [], [], []
-    if grouped:
-        group,control=group_labels(label)
-    for node in status['automation']:
+    for node in nodes:
         kind=node['type_id']
         parent=node['parent']
         active=node['enabled'] and (kind==50032 if parent==-1 else containers[parent])
@@ -121,14 +112,31 @@ def plan_checkbox(engine,vm,experiment_id,label,*,grouped=False):
                 candidates.append(node['index'])
             elif nearest is not None:
                 candidates.append([nearest,node['index']])
-    require(bool(candidates) if grouped else len(candidates)==1,'checkbox_not_unique')
+    return candidates
+
+
+def discovery_target(engine,vm,experiment_id,proof):
+    from .workspace import LIMIT,paths
     path=paths(engine.policy,engine.policy.target(vm),experiment_id)[0]
     with checked_path(str(path)).open('rb') as stream:
         data=stream.read(LIMIT+1)
     require(len(data)<=LIMIT and hashlib.sha256(data).hexdigest()==proof['archive_sha256'],'workspace_mismatch')
-    target=target_digest(data)
-    projection=status['report_sha256']
+    return target_digest(data)
+
+
+def plan_checkbox(engine,vm,experiment_id,label,*,grouped=False):
+    """Draft an off/on/off check, never identify a control from its type alone."""
+    validate_label(label)
+    proof=engine.experiment_report(vm,experiment_id)
+    status=proof['experiment']
+    require(not proof['review_required'] and status.get('contract')==AUTOMATION and
+            status.get('execution')=='interactive','verified_discovery_required')
+    candidates=checkbox_candidates(status['automation'],grouped)
+    require(bool(candidates) if grouped else len(candidates)==1,'checkbox_not_unique')
+    target=discovery_target(engine,vm,experiment_id,proof)
+    projection=proof['experiment']['report_sha256']
     if grouped:
+        group,control=group_labels(label)
         spec=f'VHT2\t{target}\t{projection}\t{group}\t{control}\n'
         require(engine.experiment_report(vm,experiment_id)==proof,'ledger_changed')
         return dict(dispatched=False,requires_review=True,match='not_tested',candidate_pairs=candidates,
@@ -141,24 +149,50 @@ def plan_checkbox(engine,vm,experiment_id,label,*,grouped=False):
                 expected_report_sha256=hashlib.sha256(b'checkbox-off-on-off\n').hexdigest())
 
 
+def field_candidates(rows):
+    return [(a['index'],b['index']) for a,b in zip(rows,rows[1:]) if a['role']=='label' and b['role']=='edit'
+            and a['parent']==b['parent']==0 and a['enabled'] and b['enabled'] and not b['duplicate']
+            and 1<=b['control_id']<=65535]
+
+
+def probe_options(engine,vm,experiment_id,target_sha256):
+    """Narrow structural choices, not semantic matches or permission to start a study."""
+    from . import adaptation
+    proof=engine.experiment_report(vm,experiment_id)
+    status=proof['experiment']
+    contract=status.get('contract')
+    require(not proof['review_required'] and status.get('execution')=='interactive' and contract in SURVEYS,
+            'verified_discovery_required')
+    target=discovery_target(engine,vm,experiment_id,proof)
+    require(type(target_sha256) is str and target==target_sha256,'target_mismatch')
+    options=[]
+    def add(operation,candidates,required,unique=True):
+        count=len(candidates)
+        state='absent' if not count else 'ambiguous' if unique and count>1 else 'needs_semantic_check'
+        options.append(dict(operation=operation,structural_count=count,state=state,required=required))
+    if contract==CONTRACT:
+        add(adaptation.FIELD,field_candidates(status['controls']),['public_label','empty_nonsecret_edit','no_submission'])
+    else:
+        nodes=status['automation']
+        add(adaptation.CHECKBOX,checkbox_candidates(nodes,False),['public_label','disposable_target','initially_off'])
+        add(adaptation.GROUP,checkbox_candidates(nodes,True),
+            ['public_group_and_label','unique_runtime_match','disposable_target','initially_off'],unique=False)
+    require(engine.experiment_report(vm,experiment_id)==proof,'ledger_changed')
+    return dict(scope='automatic_derivation_only',contract=contract,target_sha256=target,projection_sha256=status['report_sha256'],
+                options=options,match='not_tested',requires_review=True,dispatched=False,retry_authorized=False,
+                next_step='review_public_intent' if any(o['state']=='needs_semantic_check' for o in options) else 'stop')
+
+
 def plan_field(engine,vm,experiment_id,label):
     """Draft only. Never write a file, register an invitation or dispatch a command."""
-    from .workspace import LIMIT,paths
     validate_label(label)
     proof=engine.experiment_report(vm,experiment_id)
     status=proof['experiment']
     require(not proof['review_required'] and status.get('contract')==CONTRACT and
             status.get('execution')=='interactive','verified_discovery_required')
-    rows=status['controls']
-    pairs=[(a['index'],b['index']) for a,b in zip(rows,rows[1:]) if a['role']=='label' and b['role']=='edit'
-           and a['parent']==b['parent']==0 and a['enabled'] and b['enabled'] and not b['duplicate']
-           and 1<=b['control_id']<=65535]
+    pairs=field_candidates(status['controls'])
     require(pairs,'no_field_candidates')
-    path=paths(engine.policy,engine.policy.target(vm),experiment_id)[0]
-    with checked_path(str(path)).open('rb') as stream:
-        data=stream.read(LIMIT+1)
-    require(len(data)<=LIMIT and hashlib.sha256(data).hexdigest()==proof['archive_sha256'],'workspace_mismatch')
-    target=target_digest(data)
+    target=discovery_target(engine,vm,experiment_id,proof)
     projection=status['report_sha256']
     sample='VMHand-'+projection[:12]
     plan=f'projection\tTarget.exe\t{target}\t{projection}\nprobe-field\t{label}\t{sample}\n'
