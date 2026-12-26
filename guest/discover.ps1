@@ -3,11 +3,20 @@ $ErrorActionPreference='Stop'
 if ($Sha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $Target -notmatch '\.exe\z' -or (Test-Path -LiteralPath $Output)) {throw 'Invalid discovery package'}
 $file=Get-Item -LiteralPath $Target
 if ($file.Length -lt 1 -or $file.Length -gt 15MB) {throw 'Invalid image size'}
-if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne $Sha256) {throw 'Image mismatch'}
+# PowerShell 5 may inherit a PS7-only module path on CI hosts. Do not depend on Get-FileHash.
+function Test-ImageDigest([string]$Path) {
+    $hash=[Security.Cryptography.SHA256]::Create()
+    try {
+        $stream=[IO.File]::OpenRead($Path)
+        try { return [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-','') -eq $Sha256 }
+        finally { $stream.Dispose() }
+    } finally { $hash.Dispose() }
+}
+if (-not (Test-ImageDigest $file.FullName)) {throw 'Image mismatch'}
 $dir=(New-Item -ItemType Directory -Path $Output).FullName
 $image=Join-Path $dir 'Target.exe'
 [IO.File]::Copy($file.FullName,$image,$false)
-if ((Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash -ne $Sha256) {throw 'Copy mismatch'}
+if (-not (Test-ImageDigest $image)) {throw 'Copy mismatch'}
 [IO.File]::WriteAllText((Join-Path $dir 'approved.sha256'),$Sha256,[Text.Encoding]::ASCII)
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $program=Join-Path $dir 'Experiment.exe'

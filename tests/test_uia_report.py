@@ -21,11 +21,18 @@ class AutomationReports(TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target=Path(tmp)/'Sample.exe'
             target.write_bytes(b'not executable')
+            env=dict(os.environ,PSModulePath=tmp)
+            command=['powershell','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
+                     '-File',script,'-Target',target,'-Sha256']
+            bad=Path(tmp)/'bad'
+            rejected=subprocess.run([*command,'0'*64,'-Output',bad],cwd=tmp,env=env,
+                                    timeout=45,capture_output=True)
+            self.assertNotEqual(rejected.returncode,0)
+            self.assertFalse(bad.exists())
             for mode,extra in (('native',[]),('uia',['-Automation'])):
                 out=Path(tmp)/mode
-                subprocess.run(['powershell','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
-                                '-File',script,'-Target',target,'-Sha256',hashlib.sha256(target.read_bytes()).hexdigest(),
-                                '-Output',out,*extra],cwd=tmp,timeout=45,check=True)
+                subprocess.run([*command,hashlib.sha256(target.read_bytes()).hexdigest(),
+                                '-Output',out,*extra],cwd=tmp,env=env,timeout=45,check=True)
                 self.assertTrue((out/'Experiment.exe').read_bytes().startswith(b'MZ'))
                 self.assertEqual((out/'Target.exe').read_bytes(),target.read_bytes())
 
