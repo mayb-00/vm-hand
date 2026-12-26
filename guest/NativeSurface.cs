@@ -19,7 +19,7 @@ namespace VmHand.Sdk {
         [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,int mode);
         [DllImport("user32.dll")] static extern IntPtr GetLastActivePopup(IntPtr h);
-        [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h,out int pid);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
         [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
         [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder name,int size);
@@ -117,6 +117,9 @@ namespace VmHand.Sdk {
             Check(list.Count<=128);Live();return list;
         }
         void Guard() {
+#if REQUIRE_OWNED_STARTUP
+            Check(startup.Ready(root,Class(root),RootThread(root),IsWindow(startup.Popup),GetForegroundWindow()==root));
+#endif
             var wins=Windows(Zero);
             Check(wins.Count==1);
             Check(wins[0]==root && Class(root)==rootClass && GetWindow(root,4)==Zero);
@@ -124,13 +127,61 @@ namespace VmHand.Sdk {
             Check(GetLastActivePopup(root)==root);
             Check(Text(root)==rootTitle);
         }
+#if REQUIRE_OWNED_STARTUP
+        // Passive, disposable startup contract only. No messages, titles, or UIA on the owned window.
+        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
+        readonly StartupPair startup=new StartupPair();
+        uint RootThread(IntPtr h) {
+            Live();int owner;uint thread=GetWindowThreadProcessId(h,out owner);
+            Check(thread!=0 && owner==pid && GetWindow(h,4)==Zero);return thread;
+        }
+        internal sealed class StartupPair {
+            IntPtr main,child;
+            uint mainThread;
+            internal IntPtr Popup { get { return child; } }
+            string mainClass,childClass;
+            bool ended;
+            static int Family(string cls) {
+                if(cls.StartsWith("HwndWrapper[",StringComparison.Ordinal)) return 1;
+                if(cls.StartsWith("WindowsForms10.Window.",StringComparison.Ordinal)) return 2;
+                return 0;
+            }
+            internal void Observe(IntPtr owner,string name,IntPtr popup,string other,uint thread) {
+                Check(thread!=0 && !ended && owner!=Zero && popup!=Zero && owner!=popup && Family(name)!=0 && Family(name)==Family(other));
+                if(main!=Zero) Check(main==owner && mainThread==thread && mainClass==name && child==popup && childClass==other);
+                main=owner;mainClass=name;mainThread=thread;child=popup;childClass=other;
+            }
+            internal bool Ready(IntPtr owner,string name,uint thread,bool popupExists,bool active) {
+                if(main==Zero) return false;
+                Check(main==owner && mainThread==thread && mainClass==name && !popupExists);
+                ended=true;return active;
+            }
+            internal void Missing() { Check(main==Zero); }
+        }
+#endif
         // Discovery is limited to the launched process. Never publish window identity.
         public void DiscoverWindow(int timeoutMs) {
             Check(root==Zero && timeoutMs>=1 && timeoutMs<=10000);
             var clock=Stopwatch.StartNew();IntPtr candidate=Zero;
             string cls=null,title=null;long since=0;
             do {
-                var wins=Windows(Zero);Check(wins.Count<=1);
+                var wins=Windows(Zero);
+#if REQUIRE_OWNED_STARTUP
+                Check(wins.Count<=2);
+                if(wins.Count==2) {
+                    var owner=wins[0];var popup=wins[1];
+                    if(GetWindow(owner,4)!=Zero) { owner=wins[1];popup=wins[0]; }
+                    Check(Owned(owner) && Owned(popup) && GetWindow(owner,4)==Zero && GetWindow(popup,4)==owner);
+                    startup.Observe(owner,Class(owner),popup,Class(popup),RootThread(owner));
+                    candidate=Zero;Thread.Sleep(80);continue;
+                }
+                if(wins.Count==0) startup.Missing();
+                else if(!startup.Ready(wins[0],Class(wins[0]),RootThread(wins[0]),IsWindow(startup.Popup),GetForegroundWindow()==wins[0])) {
+                    candidate=Zero;Thread.Sleep(80);continue;
+                }
+#else
+                Check(wins.Count<=1);
+#endif
                 if (wins.Count==1 && GetWindow(wins[0],4)==Zero && IsWindowEnabled(wins[0]) &&
                     GetLastActivePopup(wins[0])==wins[0]) {
                     IntPtr h=wins[0];string c=Class(h);
@@ -140,7 +191,13 @@ namespace VmHand.Sdk {
                         candidate=h;cls=c;title=t;since=clock.ElapsedMilliseconds;
                     } else if (clock.ElapsedMilliseconds-since>=600) {
                         root=h;rootClass=cls;rootTitle=title;
-                        try { Guard();Check(clock.ElapsedMilliseconds<timeoutMs);return; }
+                        try {
+                            Guard();
+#if REQUIRE_OWNED_STARTUP
+                            Check(GetForegroundWindow()==root);
+#endif
+                            Check(clock.ElapsedMilliseconds<timeoutMs);return;
+                        }
                         catch { root=Zero;rootClass=null;rootTitle=null;throw; }
                     }
                 } else candidate=Zero;

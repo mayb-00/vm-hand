@@ -31,7 +31,14 @@ class AutomationReports(TestCase):
             self.assertFalse(bad.exists())
             plan=Path(tmp)/'checkbox.tsv'
             plan.write_bytes(b'invalid plan for compiler test')
-            for mode,extra in (('native',[]),('uia',['-Automation']),('toggle',['-CheckboxPlan',plan,'-DisposableTarget'])):
+            for args in (['-RequireOwnedStartup','-Automation'],['-RequireOwnedStartup','-DisposableTarget'],
+                         ['-RequireOwnedStartup','-CheckboxPlan',plan],['-DisposableTarget','-Automation']):
+                reject=subprocess.run([*command,hashlib.sha256(target.read_bytes()).hexdigest(),'-Output',bad,*args],
+                                      cwd=tmp,env=env,timeout=45,capture_output=True)
+                self.assertNotEqual(reject.returncode,0);self.assertFalse(bad.exists())
+            for mode,extra in (('native',[]),('uia',['-Automation']),('toggle',['-CheckboxPlan',plan,'-DisposableTarget']),
+                               ('startup',['-RequireOwnedStartup','-DisposableTarget','-Automation']),
+                               ('startup_toggle',['-RequireOwnedStartup','-DisposableTarget','-CheckboxPlan',plan])):
                 out=Path(tmp)/mode
                 subprocess.run([*command,hashlib.sha256(target.read_bytes()).hexdigest(),
                                 '-Output',out,*extra],cwd=tmp,env=env,timeout=45,check=True)

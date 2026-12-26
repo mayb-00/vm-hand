@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using VmHand.Sdk;
-#if SURFACE_CHECKBOX
+#if SURFACE_CHECKBOX || REQUIRE_OWNED_STARTUP
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -56,6 +56,8 @@ internal static class Discover {
             string label=match.Groups[4].Value;
             int index=groupName!=null ? -1 : Int32.Parse(match.Groups[3].Value,System.Globalization.CultureInfo.InvariantCulture);
             if(index>127 || label!=label.Trim() || !label.IsNormalized()) return 3;
+#endif
+#if SURFACE_CHECKBOX || REQUIRE_OWNED_STARTUP
             DisposableScope.Enter();
 #endif
             using (var window=new NativeSurface("Target.exe",approved)) {
