@@ -96,7 +96,12 @@ namespace VmHand.Sdk {
                 Check(grid.Replace("\n","").Trim(grid[0]).Length>0);
                 Stable(frame);
                 return String.Format(CultureInfo.InvariantCulture,"VHV1 {0} {1} {2}\n{3}",frame.width,frame.height,frame.dpi,grid);
-            } finally { Check(SetThreadDpiAwarenessContext(prior)!=Zero); }
+            } finally {
+                if(SetThreadDpiAwarenessContext(prior)==Zero) {
+                    RenderBoundary="dpi";
+                    throw new InvalidOperationException();
+                }
+            }
         }
     }
 }
