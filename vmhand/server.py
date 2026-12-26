@@ -86,6 +86,16 @@ def server(engine):
                                marker_sha256=marker_sha256,cohort=cohort)
 
     @app.tool(annotations=read)
+    async def plan_research(vm: str, research_id: str, goal: str, tasks: str) -> dict[str, Any]:
+        """Bind a public goal to ordered JSON tasks (kind, intent and approved hashes). No invitations or execution."""
+        return await to_thread(engine.call,'plan_research',vm=vm,research_id=research_id,goal=goal,tasks=tasks)
+
+    @app.tool(annotations=read)
+    async def research_report(vm: str, research_id: str, goal: str, tasks: str, approvals: str) -> dict[str, Any]:
+        """Recheck ordered evidence. Approvals is JSON mapping each study key to its exact approval digest."""
+        return await to_thread(engine.call,'research_report',vm=vm,research_id=research_id,goal=goal,tasks=tasks,approvals=approvals)
+
+    @app.tool(annotations=read)
     async def plan_study(vm: str, study_id: str, goal: str, operation: str, label: str, target_sha256: str) -> dict[str, Any]:
         """Draft probe-field, field-roundtrip, disposable-checkbox, disposable-group-checkbox or disposable-layout-checkbox (Group::Label, flat equivalent allowed only for layout)."""
         return await to_thread(engine.call,'plan_study',vm=vm,study_id=study_id,goal=goal,operation=operation,

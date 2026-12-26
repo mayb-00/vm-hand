@@ -132,7 +132,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'memory_margin', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'probe_options', 'plan_field', 'plan_checkbox', 'plan_study', 'study_result', 'plan_form', 'form_result', 'verify_restoration', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'verify_adaptation', 'deliver_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'memory_margin', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'probe_options', 'plan_field', 'plan_checkbox', 'plan_research', 'research_report', 'plan_study', 'study_result', 'plan_form', 'form_result', 'verify_restoration', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'verify_adaptation', 'deliver_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -167,6 +167,14 @@ class Engine:
         self.policy.current()
         self.policy.target(vm)
         return plan(target_sha256,input_label,action_label,result_label,initial,watch,marker_sha256,cohort)
+
+    def plan_research(self,vm,research_id,goal,tasks):
+        from .dossier import plan
+        return plan(self,vm,research_id,goal,tasks)
+
+    def research_report(self,vm,research_id,goal,tasks,approvals):
+        from .dossier import result
+        return result(self,vm,research_id,goal,tasks,approvals)
 
     def plan_study(self,vm,study_id,goal,operation,label,target_sha256):
         from .study import plan

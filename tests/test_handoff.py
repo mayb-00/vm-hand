@@ -41,6 +41,17 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(digest,hashlib.sha256(json.dumps(result,sort_keys=True,separators=(',',':')).encode()).hexdigest())
         self.e.apply.assert_not_called();self.e.inspect.assert_not_called()
 
+    def test_boolean_aliases_never_validate(self):
+        report=self.state['report']
+        for record,key,value in ((report,'review_required',0),(report['experiment'],'expected_output_matched',1),
+                                 (self.e.form_result.return_value,'review_required',0)):
+            old=record[key];record[key]=value
+            with self.assertRaises(Denied):self.run_goal()
+            record[key]=old
+        probe=self.e.verify_restoration.return_value
+        self.e.verify_restoration.side_effect=[dict(probe,dispatched=False),dict(probe,dispatched=0)]
+        with self.assertRaisesRegex(Denied,'ledger_changed'):self.run_goal()
+
     def test_never_upgrades_unknown_or_stale_evidence(self):
         self.e.verify_restoration.return_value['original_summary']='f'*64
         with self.assertRaises(Denied):self.run_goal()

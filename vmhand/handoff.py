@@ -14,8 +14,8 @@ def deliver(engine,vm,key,goal,probe_id=None,expected_marker=None):
             return dict(status='not_delivered',progress=state,dispatched=False,retry_authorized=False)
         report=state['report']
         status=report['experiment']
-        require(not report['review_required'] and status['status']=='verified' and
-                status['expected_output_matched'] and status['recorded_final_power']=='off','review_required')
+        require(report['review_required'] is False and status['status']=='verified' and
+                status['expected_output_matched'] is True and status['recorded_final_power']=='off','review_required')
         recovery=report['recovery']
         evidence=dict(schema='vmhand-handoff-1',vm=vm,experiment_id=key,goal_sha256=mission.fingerprint(goal),
                       status='verified',summary_sha256=report['summary_sha256'],archive_sha256=report['archive_sha256'],
@@ -32,7 +32,7 @@ def deliver(engine,vm,key,goal,probe_id=None,expected_marker=None):
         evidence['scope']='output_contract_only'
         if expected_marker is not None:
             form=engine.form_result(vm,key)
-            require(not form['review_required'] and form['report_sha256']==status['report_sha256'] and
+            require(form['review_required'] is False and form['report_sha256']==status['report_sha256'] and
                     (form['marker_sha256'] or '-')==expected_marker,'form_assertion_failed')
             evidence.update(scope='utf16_form',form=form)
         if probe_id is not None:
@@ -45,6 +45,8 @@ def deliver(engine,vm,key,goal,probe_id=None,expected_marker=None):
     result=collect()
     if result['status']=='not_delivered':
         return result
-    require(collect()==result,'ledger_changed')
-    raw=json.dumps(result,sort_keys=True,separators=(',',':'),ensure_ascii=True).encode('ascii')
+    def canonical(value):
+        return json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode('ascii')
+    raw=canonical(result)
+    require(canonical(collect())==raw,'ledger_changed')
     return dict(**result,handoff_sha256=hashlib.sha256(raw).hexdigest())
