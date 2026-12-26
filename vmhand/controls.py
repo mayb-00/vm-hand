@@ -9,6 +9,8 @@ from .policy import checked_path, require
 from .workspace import report_paths
 
 CONTRACT = 'windows-controls-v1'
+AUTOMATION = 'windows-uia-v1'
+SURVEYS = (CONTRACT, AUTOMATION)
 ROLES = frozenset('button checkbox radio group label static edit combo list tree listview tabs other'.split())
 ROW = re.compile(rb'([1-9][0-9]{0,2}) (0|[1-9][0-9]{0,2}) (0|-?[1-9][0-9]{0,9}) ([a-z]{1,8}) ([01]) ([01])')
 
@@ -35,12 +37,34 @@ def decode(raw):
     return nodes
 
 
-def verified(engine,vm,key,report):
+def decode_uia(raw):
+    """Control-view preorder, including the root. Pattern bits are observations only."""
+    error = 'unexpected_report'
+    require(type(raw) is bytes and len(raw)<=3077 and raw.startswith(b'VHU1\n') and raw.endswith(b'\n'),error)
+    rows = raw[5:-1].split(b'\n')
+    require(1<=len(rows)<=128,error)
+    stack, nodes = [], []
+    for index,row in enumerate(rows):
+        require(re.fullmatch(rb'(?:0|[1-9][0-9]{0,2}) (?:-1|0|[1-9][0-9]{0,2}) 500(?:[0-3][0-9]|40)(?: [01]){5}',row),error)
+        number,parent,kind,enabled,invoke,value,toggle,selection = map(int,row.split())
+        require(number==index and (parent in stack if index else parent==-1),error)
+        if index:
+            stack = stack[:stack.index(parent)+1]
+        require(len(stack)<=12,error)
+        stack.append(index)
+        nodes.append(dict(index=index,parent=parent,type_id=kind,enabled=bool(enabled),
+                          invoke_available=bool(invoke),value_available=bool(value),
+                          toggle_available=bool(toggle),selection_available=bool(selection)))
+    return nodes
+
+
+def verified(engine,vm,key,report,contract=CONTRACT):
     path,_=report_paths(engine.policy,engine.policy.target(vm),key)
     with checked_path(str(path)).open('rb') as stream:
         raw=stream.read(4609)
     require(len(raw)==report['report_bytes'] and hashlib.sha256(raw).hexdigest()==report['report_sha256'],'report_mismatch')
-    return decode(raw)
+    require(contract in SURVEYS,'unexpected_report')
+    return decode_uia(raw) if contract==AUTOMATION else decode(raw)
 
 
 def target_digest(blob):

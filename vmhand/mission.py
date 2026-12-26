@@ -20,8 +20,8 @@ def fingerprint(goal):
 def offer(target,key,nonce,expires,goal_sha,archive,mode,expected):
     require(re.fullmatch('[a-f0-9]{32}',nonce) and type(expires) is int and 10**9<=expires<10**10 and
             all(re.fullmatch('[a-f0-9]{64}',s) for s in (archive,goal_sha)) and
-            mode in ('batch','interactive','dedicated') and (expected!=controls.CONTRACT or mode!='batch') and
-            (expected in (environment.CONTRACT,controls.CONTRACT) or re.fullmatch('[a-f0-9]{64}',expected)),
+            mode in ('batch','interactive','dedicated') and (expected not in controls.SURVEYS or mode!='batch') and
+            (expected in (environment.CONTRACT,*controls.SURVEYS) or re.fullmatch('[a-f0-9]{64}',expected)),
             'invalid_offer')
     fields=PREFIX+f'{nonce} {expires} {goal_sha} {archive} {mode} {expected}'.encode('ascii')
     scope='\0'.join((target.name,str(target.vmx),key,'')).encode('utf8')

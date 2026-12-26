@@ -187,6 +187,15 @@ class ExperimentReview(TestCase):
         with self.assertRaisesRegex(Denied,'report_mismatch'):
             self.review(rows)
         path.write_bytes(raw)
+        header['expected_report']=controls.AUTOMATION
+        with self.assertRaisesRegex(Denied,'unexpected_report'):self.review(rows)
+        raw=b'VHU1\n0 -1 50032 1 0 0 0 0\n1 0 50004 1 0 1 0 0\n'
+        path.write_bytes(raw)
+        report.update(report_bytes=len(raw),report_sha256=sha256(raw).hexdigest())
+        result=self.review(rows)
+        self.assertNotIn('controls',result)
+        self.assertTrue(result['automation'][1]['value_available'])
+        self.assertEqual(result['contract'],controls.AUTOMATION)
         with self.assertRaises(Denied):
             self.review(rows[:4]+rows[5:])
         for state in ('no_user','locked','unknown'):

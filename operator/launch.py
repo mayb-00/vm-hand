@@ -84,6 +84,7 @@ def main():
     output = cli.add_mutually_exclusive_group()
     output.add_argument('--windows-environment', action='store_true')
     output.add_argument('--discover-controls', action='store_true')
+    output.add_argument('--discover-uia', action='store_true')
     output.add_argument('--expected-report-sha256')
     cli.add_argument('vm')
     cli.add_argument('experiment_id')
@@ -103,7 +104,7 @@ def main():
         expected = args.expected_report_sha256
         if args.adapt_field is not None:
             require(args.interactive and args.field_runner and goal_sha and args.reviewed_sha256 is None and
-                    expected is None and not args.windows_environment and not args.discover_controls and
+                    expected is None and not args.windows_environment and not args.discover_controls and not args.discover_uia and
                     int(args.offer_once)+int(args.precommit)==int(args.approve_adaptation is not None),'invalid_adaptation')
             helper = runpy.run_path(str(here/'adapt.py'))
             reader = Engine(load(args.config))
@@ -133,9 +134,11 @@ def main():
             expected = info['expected_report_sha256']
         else:
             require(args.source_goal_file is None and args.wait_source is None and not args.precommit and args.field_runner is None and args.approve_adaptation is None and args.reviewed_sha256 and
-                    (expected or args.windows_environment or args.discover_controls),'explicit_approval_required')
+                    (expected or args.windows_environment or args.discover_controls or args.discover_uia),'explicit_approval_required')
         if args.windows_environment:
             expected = environment.CONTRACT
+        elif args.discover_uia:
+            expected = controls.AUTOMATION
         elif args.discover_controls:
             expected = controls.CONTRACT
         else:
