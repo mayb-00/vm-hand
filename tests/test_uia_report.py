@@ -79,6 +79,15 @@ class AutomationReports(TestCase):
             with self.assertRaisesRegex(Denied,'checkbox_not_unique'):draft()
         status['automation']=rows+[dict(rows[2],index=3)]
         with self.assertRaisesRegex(Denied,'checkbox_not_unique'):draft()
+        from vmhand import adaptation
+        status['automation']=rows+[dict(rows[1],index=3,parent=1),dict(rows[2],index=4,parent=3)]
+        grouped,files,selection=adaptation.recipe(e,'lab','survey01','Paper::Preview',adaptation.GROUP)
+        self.assertEqual(selection['candidate_pairs'],[[1,2],[3,4]])
+        self.assertEqual(grouped['match'],'not_tested')
+        self.assertEqual(files[1][1],f"VHT2\t{target}\t{'a'*64}\tPaper\tPreview\n".encode())
+        self.assertNotEqual(grouped['expected_report_sha256'],result['expected_report_sha256'])
+        for label in ('Paper','Paper:::Preview','::Text','A:: B','A::B::C'):
+            with self.assertRaises(Denied):controls.group_labels(label)
         status['automation']=rows
         with self.assertRaises(Denied):controls.plan_checkbox(e,'lab','survey01','A\tB')
         e.experiment_report.side_effect=[proof,dict(proof,review_required=True)]

@@ -15,8 +15,13 @@ using System.Windows.Automation;
 
 sealed class Fake : UiaProjection.Node {
     internal Fake child, sibling;
-    internal int id, pid=17;
-    internal bool secret, disabled, stale;
+    internal int id, pid=17, role;
+    internal string label;
+    internal override bool Named(string value) {
+        if(secret || disabled) throw new Exception("invalid name read");
+        return label==value;
+    }
+    internal bool secret, disabled, stale, missingToggle;
     internal Fake(int id) { this.id=id; }
     internal override int ProcessId { get { return pid; } }
     internal override int[] Identity { get { return new int[] { 918273, id }; } }
@@ -24,12 +29,12 @@ sealed class Fake : UiaProjection.Node {
     internal override int TypeId { get {
         if (secret) throw new Exception("password metadata read");
         if (stale) throw new InvalidOperationException();
-        return id==0 ? 50032 : 50000;
+        return role!=0 ? role : id==0 ? 50032 : 50000;
     } }
     internal override bool Enabled { get { return !disabled; } }
     internal override bool InvokeAvailable { get { return id==1; } }
     internal override bool ValueAvailable { get { return id==2; } }
-    internal override bool ToggleAvailable { get { return id==3; } }
+    internal override bool ToggleAvailable { get { return !missingToggle && (id==3 || role==50002); } }
     internal override bool SelectionAvailable { get { return id==0; } }
     internal override UiaProjection.Node First() {
         if (secret) throw new Exception("password descent");
@@ -70,7 +75,28 @@ sealed class Fake : UiaProjection.Node {
             }
         }
     }
+    static void TestGroups() {
+        for(int i=0;i<8;i++) {
+            var target=new Fake(7){role=50002,label="Preview"};
+            var pane=new Fake(6){role=50033,child=target};
+            var group=new Fake(5){role=50026,label="Paper",child=pane};
+            var decoy=new Fake(2){role=50026,label="Draft",child=new Fake(3){role=50002,label="Preview"},sibling=group};
+            if(i==1) decoy.label="Paper";
+            if(i==2) target.sibling=new Fake(8){role=50002,label="Preview"};
+            if(i==3) pane.role=50026;
+            if(i==4) group.disabled=true;
+            if(i==5) target.secret=true;
+            if(i==6) target.label="preview";
+            if(i==7) target.sibling=new Fake(8){role=50002,label="Preview",missingToggle=true};
+            var sample=new UiaProjection.Sample{groupName="Paper",controlName="Preview"};
+            try { sample.Visit(new Fake(0){child=decoy},17,-1,0); }
+            catch(InvalidOperationException) { if(i==1 || i==2 || i==7) continue; throw; }
+            if(i==1 || i==2 || i==7 || (i==0 ? sample.checkbox!=target : sample.checkbox!=null)) throw new Exception("selection");
+            if(sample.rows.ToString().Contains("Paper")) throw new Exception("name leak");
+        }
+    }
     static void Main() {
+        TestGroups();
         TestTransitions();
         var culture=(System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone();
         culture.NumberFormat.NegativeSign="NEG";

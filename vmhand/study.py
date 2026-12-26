@@ -14,9 +14,11 @@ def plan(engine,vm,study_id,goal,operation,label,target_sha256):
             re.fullmatch('[a-f0-9]{64}',target_sha256),'invalid_study')
     controls.validate_label(label)
     scope=adaptation.terms(operation)
-    checkbox=operation==adaptation.CHECKBOX
+    if operation==adaptation.GROUP:
+        controls.group_labels(label)
+    checkbox=operation in adaptation.TOGGLES
     survey=controls.AUTOMATION if checkbox else controls.CONTRACT
-    assertion='checkbox_off_on_off' if checkbox else 'synthetic_field_readback'
+    assertion=adaptation.assertion(operation)
     source,key=study_id+'-view',study_id+'-test'
     record=dict(schema='vmhand-study-1',vm=vm,study_id=study_id,goal_sha256=mission.fingerprint(goal),
                 target_sha256=target_sha256,operation=operation,public_label=label,conditions=scope,

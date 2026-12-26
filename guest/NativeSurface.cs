@@ -163,12 +163,12 @@ namespace VmHand.Sdk {
 #if SURFACE_UIA
 #if SURFACE_CHECKBOX
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-        public void VerifyCheckbox(string projection,int index,string label) {
+        public void VerifyCheckbox(string projection,int index,string label,string groupName=null) {
             var clock=Stopwatch.StartNew();
             Action guard=delegate {
                 Guard();Check(GetForegroundWindow()==root && clock.ElapsedMilliseconds<12000);
             };
-            guard();UiaProjection.VerifyCheckbox(root,pid,projection,index,label,guard);guard();
+            guard();UiaProjection.VerifyCheckbox(root,pid,projection,index,label,guard,groupName);guard();
         }
 #endif
         [DllImport("user32.dll")] static extern bool SetThreadDesktop(IntPtr desktop);

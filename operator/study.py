@@ -110,7 +110,7 @@ def main():
         cli.add_argument('--'+name,type=Path,required=True)
     for name in ('target-sha256','reviewed-sha256','label'):
         cli.add_argument('--'+name,required=True)
-    cli.add_argument('--operation',choices=(adaptation.FIELD,adaptation.CHECKBOX),required=True)
+    cli.add_argument('--operation',choices=(adaptation.FIELD,*adaptation.TOGGLES),required=True)
     cli.add_argument('--dedicated-console',type=Path)
     cli.add_argument('--accept-auditable-hid-profile-sha256')
     cli.add_argument('--cold-memory-wait',type=int)

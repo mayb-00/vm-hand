@@ -31,6 +31,8 @@ def contract(engine, vm, source, key, label, runner, goal, console_digest, profi
     queue.paths(engine,vm,source)
     queue.paths(engine,vm,key)
     controls.validate_label(label)
+    if operation==adaptation.GROUP:
+        controls.group_labels(label)
     _, source_digest = workspace.verify(policy,target,source)
     original = bounded(workspace.paths(policy,target,source)[0])
     require(sha(original)==source_digest,'workspace_mismatch')
@@ -96,7 +98,7 @@ def confirm_source(engine,record,source_goal):
     require(record.get('source_goal_sha256')==mission.fingerprint(source_goal),'goal_mismatch')
     require(not os.path.lexists(queue.paths(engine,vm,source)[2]),'continuation_stopped')
     adaptation.terms(record['operation'])
-    expected=controls.AUTOMATION if record['operation']==adaptation.CHECKBOX else controls.CONTRACT
+    expected=controls.AUTOMATION if record['operation'] in adaptation.TOGGLES else controls.CONTRACT
     state=mission.follow(engine,vm,source,source_goal)
     require(state.get('next_step')=='deliver' and state['operator_retired'] and state['status']=='verified' and
             state['report']['experiment'].get('contract')==expected and

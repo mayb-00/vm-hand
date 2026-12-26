@@ -43,9 +43,18 @@ internal static class Discover {
             string spec=new UTF8Encoding(false,true).GetString(raw);
             var match=System.Text.RegularExpressions.Regex.Match(spec,
                 @"\AVHT1\t([a-f0-9]{64})\t([a-f0-9]{64})\t([1-9][0-9]{0,2})\t([^\p{C}\p{Zl}\p{Zp}]{1,100})\n\z");
-            if(!match.Success || match.Groups[1].Value!=approved) return 3;
+            string groupName=null;
+            if(!match.Success) {
+                match=System.Text.RegularExpressions.Regex.Match(spec,
+                    @"\AVHT2\t([a-f0-9]{64})\t([a-f0-9]{64})\t([^:\p{C}\p{Zl}\p{Zp}]{1,97})\t([^:\p{C}\p{Zl}\p{Zp}]{1,97})\n\z");
+                if(!match.Success) return 3;
+                groupName=match.Groups[3].Value;
+                if(groupName!=groupName.Trim() || !groupName.IsNormalized() ||
+                    groupName.Length+match.Groups[4].Value.Length>98) return 3;
+            }
+            if(match.Groups[1].Value!=approved) return 3;
             string label=match.Groups[4].Value;
-            int index=Int32.Parse(match.Groups[3].Value,System.Globalization.CultureInfo.InvariantCulture);
+            int index=groupName!=null ? -1 : Int32.Parse(match.Groups[3].Value,System.Globalization.CultureInfo.InvariantCulture);
             if(index>127 || label!=label.Trim() || !label.IsNormalized()) return 3;
             DisposableScope.Enter();
 #endif
@@ -54,8 +63,8 @@ internal static class Discover {
                 string tree;
                 try {
 #if SURFACE_CHECKBOX
-                    window.VerifyCheckbox(match.Groups[2].Value,index,label);
-                    tree="checkbox-off-on-off\n";
+                    window.VerifyCheckbox(match.Groups[2].Value,index,label,groupName);
+                    tree=groupName==null ? "checkbox-off-on-off\n" : "group-checkbox-off-on-off\n";
 #elif SURFACE_UIA
                     tree="VHU1\n"+window.DescribeAutomation(); // Stable samples twice on one MTA.
 #else

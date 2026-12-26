@@ -87,7 +87,7 @@ def server(engine):
 
     @app.tool(annotations=read)
     async def plan_study(vm: str, study_id: str, goal: str, operation: str, label: str, target_sha256: str) -> dict[str, Any]:
-        """Interpret one public goal as probe-field or disposable-checkbox. Draft only; two separate invitations."""
+        """Draft probe-field, disposable-checkbox or disposable-group-checkbox (Group::Label). Two invitations."""
         return await to_thread(engine.call,'plan_study',vm=vm,study_id=study_id,goal=goal,operation=operation,
                                label=label,target_sha256=target_sha256)
 

@@ -25,10 +25,20 @@ def read(path,limit):
 
 FIELD = 'probe-field'
 CHECKBOX = 'disposable-checkbox'
+GROUP = 'disposable-group-checkbox'
+TOGGLES = (CHECKBOX,GROUP)
+
+
+def assertion(operation):
+    return {GROUP:'group_checkbox_off_on_off',CHECKBOX:'checkbox_off_on_off',FIELD:'synthetic_field_readback'}[operation]
 
 
 def terms(operation):
-    require(operation in (FIELD,CHECKBOX),'invalid_adaptation')
+    require(operation in (FIELD,*TOGGLES),'invalid_adaptation')
+    if operation==GROUP:
+        return dict(schema='vmhand-group-checkbox-contract-1',operation=operation,
+                    selection='unique-enabled-named-group-and-checkbox',disposable_target=True,
+                    transition='off-on-off',max_toggles=2)
     if operation==CHECKBOX:
         return dict(schema='vmhand-checkbox-contract-1',operation=operation,
                     selection='unique-enabled-checkbox',disposable_target=True,
@@ -39,10 +49,12 @@ def terms(operation):
 def recipe(engine,vm,source,label,operation):
     """The operation comes only from the reviewed contract, never the observed UI."""
     terms(operation)
-    if operation==CHECKBOX:
-        draft=controls.plan_checkbox(engine,vm,source,label)
+    if operation in TOGGLES:
+        draft=controls.plan_checkbox(engine,vm,source,label,grouped=operation==GROUP)
         files=[('approved.sha256',draft['target_sha256'].encode('ascii')),
                ('checkbox.tsv',draft['checkbox_tsv'].encode())]
+        if operation==GROUP:
+            return draft,files,dict(candidate_pairs=draft['candidate_pairs'],transition='off-on-off')
         return draft,files,dict(candidate_index=draft['candidate_index'],transition='off-on-off')
     draft=controls.plan_field(engine,vm,source,label)
     require(len(draft['candidate_pairs'])==1,'selection_not_unique')
@@ -93,7 +105,7 @@ def collect(engine,vm,key,goal,source_goal,approved):
                  source_summary=info['discovery_summary'],archive_sha256=digest)
     require(read(path.with_suffix('.adapt'),1024)==canonical(receipt)+b'\n','adaptation_mismatch')
     return dict(**receipt,vm=vm,source=source,experiment_id=key,summary_sha256=after['report']['summary_sha256'],
-                target_sha256=record['target_sha256'],operation=('checkbox_off_on_off' if operation==CHECKBOX else 'synthetic_field_readback'),
+                target_sha256=record['target_sha256'],operation=assertion(operation),
                 evidence='reviewed_runner_report',dispatched=False,retry_authorized=False)
 
 

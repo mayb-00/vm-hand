@@ -36,7 +36,10 @@ class AdaptTests(TestCase):
         self.source_goal='discover' if self._testMethodName.startswith('test_chain') else None
         self.checkbox=self._testMethodName.startswith('test_chain_checkbox')
         operation='disposable-checkbox' if self.checkbox else 'probe-field'
-        self.record=adapt['contract'](e,'lab','source001','fieldnext','Text',self.runner,'test',None,self.profile,
+        grouped=self._testMethodName.startswith('test_chain_group')
+        if grouped:operation='disposable-group-checkbox'
+        label='Paper::Text' if grouped else 'Text'
+        self.record=adapt['contract'](e,'lab','source001','fieldnext',label,self.runner,'test',None,self.profile,
                                       self.source_goal,operation=operation)
         adapt['precommit'](e,self.record,self.record['contract_sha256'])
         e.experiment_report.assert_not_called()
@@ -157,6 +160,50 @@ class AdaptTests(TestCase):
             after['report']['experiment']['report_sha256']='0'*64
             with self.assertRaisesRegex(Denied,'report_mismatch'):
                 self.e.verify_adaptation('lab','fieldnext','test','discover',approved)
+        self.e.apply.assert_not_called()
+
+    def test_chain_group_semantic_substitutions_rejected_even_with_resealed_derivation(self):
+        from vmhand import queue,adaptation
+        from unittest.mock import patch
+        record=self.record
+        approved=record['contract_sha256']
+        self.status.pop('controls')
+        self.status.update(contract=controls.AUTOMATION,automation=controls.decode_uia(
+            b'VHU1\n0 -1 50032 1 0 0 0 0\n1 0 50026 1 0 0 0 0\n2 1 50002 1 0 0 1 0\n'
+            b'3 0 50026 1 0 0 0 0\n4 3 50002 1 0 0 1 0\n'))
+        before=dict(next_step='deliver',operator_retired=True,status='verified',report=self.e.experiment_report.return_value)
+        with patch('vmhand.watch.Listener'),patch('vmhand.mission.follow',return_value=before):
+            queue.paths(self.e,'lab','source001')[4].touch()
+            adapt['await_source'](self.e,record,approved,'discover',10)
+            info,blob,total=adapt['derive'](self.e,record,approved,self.runner,'test',self.profile,'discover')
+            self.assertEqual(info['candidate_pairs'],[[1,2],[3,4]])
+            paths=workspace.paths(self.e.policy,self.e.policy.target('lab'),'fieldnext')
+            for change in ('label','order','Experiment.exe','selector','projection'):
+                altered=dict(info);payload=blob
+                if change=='label':altered['label']='Draft::Text'
+                elif change=='order':altered['candidate_pairs']=info['candidate_pairs'][::-1]
+                else:
+                    stream=io.BytesIO()
+                    with ZipFile(io.BytesIO(blob)) as src,ZipFile(stream,'w') as out:
+                        for name in src.namelist():
+                            data=src.read(name)
+                            if name==change:data=b'X'*len(data)
+                            if name=='checkbox.tsv':
+                                if change=='selector':data=data.replace(b'Paper',b'Draft')
+                                if change=='projection':data=data.replace(b'a'*64,b'b'*64)
+                            out.writestr(name,data)
+                    payload=stream.getvalue();altered['archive_sha256']=adaptation.sha(payload)
+                altered.pop('approval_sha256');seal=adaptation.sha(adaptation.canonical(altered))
+                altered['approval_sha256']=seal
+                with self.assertRaisesRegex(Denied,'approval_mismatch'):
+                    adapt['stage'](self.e,(altered,payload,total),seal,record)
+                self.assertFalse(any(p.exists() for p in (*paths,paths[0].with_suffix('.adapt'))))
+            adapt['stage'](self.e,(info,blob,total),info['approval_sha256'],record)
+        after=dict(next_step='deliver',mode='interactive',report=dict(archive_sha256=info['archive_sha256'],
+                   summary_sha256='d'*64,experiment=dict(report_sha256=info['expected_report_sha256'])))
+        with patch('vmhand.mission.follow',side_effect=[before,after]*2):
+            result=self.e.verify_adaptation('lab','fieldnext','test','discover',approved)
+            self.assertEqual(result['operation'],'group_checkbox_off_on_off')
         self.e.apply.assert_not_called()
 
     def test_chain_transient_read_failure_is_consumed(self):

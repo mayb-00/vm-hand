@@ -37,6 +37,16 @@ class Studies(TestCase):
             (folder/name).write_bytes(data)
         self.args.reviewed_sha256=workspace.stage(self.e,'lab','paired01-view',folder)['sha256']
 
+    def test_group_selector_is_explicit_and_binds_both_labels(self):
+        def plan(label,operation=adaptation.GROUP):
+            return study.plan(self.e,*self.fields[:3],operation,label,self.fields[-1])
+        first=plan('纸张::预览')
+        self.assertEqual(first['assertion'],'group_checkbox_off_on_off')
+        self.assertEqual(first['discovery'],'windows-uia-v1')
+        for other in (plan('布局::预览'),plan('纸张::缩放'),plan('纸张::预览',adaptation.CHECKBOX)):
+            self.assertNotEqual(first['study_sha256'],other['study_sha256'])
+        with self.assertRaises(Denied):plan('预览')
+
     def test_plan_is_pure_and_each_request_binds_all_intent(self):
         original=list(self.e.policy.state.iterdir())
         plan=study.plan(self.e,*self.fields)

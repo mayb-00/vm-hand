@@ -28,6 +28,9 @@ namespace VmHand.Sdk {
             internal abstract bool Enabled { get; }
             internal abstract bool InvokeAvailable { get; }
             internal abstract bool ValueAvailable { get; }
+#if SURFACE_CHECKBOX
+            internal abstract bool Named(string value);
+#endif
             internal abstract bool ToggleAvailable { get; }
             internal abstract bool SelectionAvailable { get; }
             internal abstract Node First();
@@ -57,6 +60,14 @@ namespace VmHand.Sdk {
                 Check(value is T);return (T)value;
             }
 #if SURFACE_CHECKBOX
+            internal override bool Named(string value) {
+                return Read<string>(AutomationElement.NameProperty)==value;
+            }
+            internal void ConfirmGroup(string value) {
+                Check(ProcessId==pid && TypeId==ControlType.Group.Id && Enabled &&
+                    !Read<bool>(AutomationElement.IsPasswordProperty) &&
+                    !Read<bool>(AutomationElement.IsOffscreenProperty) && Named(value));
+            }
             internal TogglePattern Confirm(string label,ToggleState expected) {
                 Check(ProcessId==pid && TypeId==ControlType.CheckBox.Id && Enabled &&
                     !Read<bool>(AutomationElement.IsPasswordProperty) &&
@@ -95,14 +106,16 @@ namespace VmHand.Sdk {
             internal override Node Next() { return Wrap(TreeWalker.ControlViewWalker.GetNextSibling(element)); }
         }
 
-        sealed class Sample {
+        internal sealed class Sample {
             readonly HashSet<string> seen=new HashSet<string>();
             internal readonly List<string> identities=new List<string>();
             internal readonly StringBuilder rows=new StringBuilder();
 #if SURFACE_CHECKBOX
             readonly List<bool> container=new List<bool>();
-            internal Control checkbox;
-            internal int selected=-1;
+            readonly List<bool> inGroup=new List<bool>();
+            internal string groupName,controlName;
+            internal Node checkbox,group;
+            internal int selected=-1,groupIndex=-1;
 #endif
             int count;
             static int Bit(bool flag) { return flag ? 1 : 0; }
@@ -121,8 +134,17 @@ namespace VmHand.Sdk {
 #if SURFACE_CHECKBOX
                 bool active=enabled && (index==0 ? type==ControlType.Window.Id : container[parent]);
                 container.Add(active && (index==0 || type==ControlType.Group.Id || type==ControlType.Pane.Id));
-                if(active && index>0 && type==ControlType.CheckBox.Id && toggle) {
-                    Check(selected<0);selected=index;checkbox=(Control)node;
+                bool inside=index>0 && inGroup[parent];
+                if(groupName!=null && type==ControlType.Group.Id) {
+                    inside=active && node.Named(groupName);
+                    if(inside) {
+                        Check(groupIndex<0);groupIndex=index;group=node;
+                    }
+                }
+                inGroup.Add(inside);
+                if(active && index>0 && type==ControlType.CheckBox.Id &&
+                   (groupName==null ? toggle : inside && node.Named(controlName))) {
+                    Check(toggle && selected<0);selected=index;checkbox=node;
                 }
 #endif
                 // Preorder, zero-based; root parent -1. No provider strings in the wire format.
@@ -143,23 +165,25 @@ namespace VmHand.Sdk {
             }
             confirm(ToggleState.Off);settle();confirm(ToggleState.Off);
         }
-        internal static void VerifyCheckbox(IntPtr root,int pid,string digest,int index,string label,Action guard) {
+        internal static void VerifyCheckbox(IntPtr root,int pid,string digest,int index,string label,Action guard,string groupName=null) {
             Sample pinned=null;
             Sequence(delegate(ToggleState expected) {
                 guard();Owned(root,pid);
-                var current=new Sample();
+                var current=new Sample {groupName=groupName,controlName=label};
                 current.Visit(new Control(AutomationElement.FromHandle(root),root,pid,true),pid,-1,0);
-                Check(current.selected==index && current.checkbox!=null);
+                Check(current.checkbox!=null && (groupName==null ? current.selected==index : current.group!=null && index==-1));
                 if(pinned==null) {
                     byte[] bytes=Encoding.ASCII.GetBytes("VHU1\n"+current.rows.ToString());
                     using(var hash=System.Security.Cryptography.SHA256.Create())
                         Check(BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-","").ToLowerInvariant()==digest);
                     pinned=current;
                 } else {
+                    Check(pinned.selected==current.selected && pinned.groupIndex==current.groupIndex);
                     Check(pinned.rows.Equals(current.rows) && pinned.identities.Count==current.identities.Count);
                     for(int i=0;i<pinned.identities.Count;i++) Check(pinned.identities[i]==current.identities[i]);
                 }
-                var pattern=current.checkbox.Confirm(label,expected);
+                if(groupName!=null) ((Control)current.group).ConfirmGroup(groupName);
+                var pattern=((Control)current.checkbox).Confirm(label,expected);
                 guard();return pattern.Toggle;
             },delegate {System.Threading.Thread.Sleep(120);});
         }
