@@ -39,9 +39,28 @@ def diagnose(engine, vm, experiment_id):
     if not (isinstance(request, str) and TOKEN.fullmatch(request)
             and request.startswith(experiment_id + '-')):
         return summary('controller_incomplete')
+    receipt = None
+    if (status.get('execution') == 'interactive' and status.get('verified_steps') == 1 and
+            request == experiment_id + '-before'):
+        for suffix, action in (('-seat','tools_session'),('-logon','tools_inventory')):
+            auxiliary = experiment_id + suffix
+            try:
+                observed = engine.receipt(vm, auxiliary)
+            except (Denied, OSError) as exc:
+                if isinstance(exc, Denied) and str(exc) == 'no_receipt':
+                    continue
+                result['request_id'] = auxiliary
+                return summary('receipt_unavailable','receipt')
+            if observed.get('action') != action:
+                result['request_id'] = auxiliary
+                return summary('receipt_unavailable','receipt')
+            if observed.get('scope') != 'bound' or observed.get('stage') != 'verified':
+                request, receipt = auxiliary, observed
+                break
     result['request_id'] = request
     try:
-        receipt = engine.receipt(vm, request)
+        if receipt is None:
+            receipt = engine.receipt(vm, request)
     except Denied as error:
         cause = 'no_receipt' if str(error) == 'no_receipt' else 'receipt_unavailable'
         return summary(cause, 'receipt')

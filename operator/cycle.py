@@ -113,6 +113,7 @@ class Cycle:
     def wait_ready(self, previous, started):
         live = None
         count = 0
+        stable_since = None
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             self.guard('running')
@@ -122,8 +123,19 @@ class Cycle:
                     live = current
                 require(current == live, 'log_changed')
                 count = count+1 if recent_tools(self.log, started) == 'handshake_seen' else 0
-                if count == 6:
-                    return
+                if self.console is None:
+                    if count == 6:
+                        return
+                else:
+                    # Re-reading a log marker is not an RPC health probe. Allow a bounded
+                    # startup settling period before the first single-use guest request.
+                    now = time.monotonic()
+                    if not count:
+                        stable_since = None
+                    elif stable_since is None:
+                        stable_since = now
+                    elif count >= 6 and now - stable_since >= 45 and now < deadline:
+                        return
             else:
                 require(live is None, 'log_changed')
             time.sleep(1)

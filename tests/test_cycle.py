@@ -222,6 +222,26 @@ class CycleTest(TestCase):
         with self.assertRaisesRegex(Denied,'cycle_scope'):
             self.cycle.preview()
 
+    def test_late_console_handshake_cannot_extend_deadline(self):
+        self.power='running';self.cycle.console=Mock();clock=[0]
+        hint=Mock(side_effect=lambda *_:'handshake_seen' if clock[0]>=90 else 'unknown')
+        def advance(seconds):clock[0]+=seconds
+        with patch.dict(Cycle.wait_ready.__globals__,recent_tools=hint,log_identity=Mock(return_value=2)), \
+                patch('time.sleep',side_effect=advance),patch('time.monotonic',side_effect=lambda:clock[0]):
+            with self.assertRaisesRegex(Denied,'no_fresh_handshake'):self.cycle.wait_ready(1,0)
+        self.assertEqual(clock[0],120)
+        self.cycle.console.assert_not_called();self.engine.call.assert_not_called()
+
+    def test_console_settles_after_last_handshake_loss_without_issuing(self):
+        self.power='running';self.cycle.console=Mock();clock=[0]
+        hint=Mock(side_effect=lambda *_:'unknown' if clock[0]==10 else 'handshake_seen')
+        def advance(seconds):clock[0]+=seconds
+        with patch.dict(Cycle.wait_ready.__globals__,recent_tools=hint,log_identity=Mock(return_value=2)), \
+                patch('time.sleep',side_effect=advance),patch('time.monotonic',side_effect=lambda:clock[0]):
+            self.cycle.wait_ready(1,0)
+        self.assertEqual(clock[0],56)
+        self.cycle.console.assert_not_called();self.engine.call.assert_not_called()
+
     def test_require_rotated_log_and_six_consecutive_samples(self):
         self.power = 'running'
         hint = Mock(side_effect=['handshake_seen','unknown']+['handshake_seen']*6)

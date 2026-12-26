@@ -31,6 +31,18 @@ class DiagnosticsTests(TestCase):
         status = dict(status='review', next_receipt='project01-batch', reason=reason)
         return self.check(cause, status, receipt, 'receipt')
 
+    def test_dedicated_preflight_failure_precedes_missing_before(self):
+        e=Mock(spec_set=['experiment_status','receipt'])
+        e.experiment_status.return_value=dict(status='review',execution='interactive',verified_steps=1,
+            next_receipt='project01-before',reason='operator_ended_early')
+        seat=dict(scope='bound',action='tools_session',stage='unconfirmed',held=False)
+        for evidence,key in [([seat],'seat'),([dict(seat,stage='verified'),dict(seat,action='tools_inventory')],'logon')]:
+            e.receipt.side_effect=evidence
+            result=diagnose(e,'lab','project01')
+            self.assertEqual(result['cause'],'unconfirmed')
+            self.assertEqual(result['request_id'],'project01-'+key)
+            self.assertFalse(result['retry_authorized'])
+
     def test_active_and_stop_request_are_not_retirement(self):
         status = dict(status='incomplete', next_receipt='project01-batch', expected_output_matched=False)
         self.check('active_incomplete', status)
