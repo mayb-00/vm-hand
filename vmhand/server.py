@@ -107,6 +107,11 @@ def server(engine):
         """Verify collected workspace archives locally. For J trials cross_check requires both copies. Never reruns."""
         return await to_thread(engine.call, 'job_result', vm=vm, request_id=request_id, cross_check=cross_check)
 
+    @app.tool(annotations=read)
+    async def follow_goal(vm: str, experiment_id: str, goal: str) -> dict[str, Any]:
+        """Observe an exact previously approved public goal. After disconnect use this, never resubmit."""
+        return await to_thread(engine.call,'follow_goal',vm=vm,experiment_id=experiment_id,goal=goal)
+
     if any(t.pipe for t in engine.policy.targets.values()):
         @app.tool(annotations=read)
         async def guest_status(vm: str) -> dict[str, Any]:
@@ -125,6 +130,11 @@ def server(engine):
 
     if any(t.experiment for t in engine.policy.targets.values()):
         request = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False)
+
+        @app.tool(annotations=request)
+        async def pursue_goal(vm: str, experiment_id: str, goal: str) -> dict[str, Any]:
+            """Request one reviewed invitation by exact public goal once; after submission use follow_goal."""
+            return await to_thread(engine.call,'pursue_goal',vm=vm,experiment_id=experiment_id,goal=goal)
 
         @app.tool(annotations=request)
         def run_experiment(vm: str, experiment_id: str) -> dict[str, Any]:

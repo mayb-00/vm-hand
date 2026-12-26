@@ -110,7 +110,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'plan_field', 'diagnose', 'wait_experiment', 'experiment_status', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'plan_field', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -160,6 +160,14 @@ class Engine:
             if str(error) != 'no_experiment' or self.policy.target(vm).experiment != experiment_id:
                 raise
             return queue.state(self, vm, experiment_id)[0]
+
+    def pursue_goal(self,vm,experiment_id,goal):
+        from .mission import follow
+        return follow(self,vm,experiment_id,goal,submit=True)
+
+    def follow_goal(self,vm,experiment_id,goal):
+        from .mission import follow
+        return follow(self,vm,experiment_id,goal)
 
     def run_experiment(self, vm, experiment_id):
         from . import queue

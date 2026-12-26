@@ -2,9 +2,11 @@
 
 给大模型使用的本机 VMware Workstation 接口。把 **“哪个虚拟机、现在能做什么、上一次做完了吗”** 变成结构化工具调用，不需要把宿主机命令行、密码或虚拟机目录交给模型。
 
+**从实验目标开始**：模型可用 `pursue_goal` 领取与用户原话、程序包、输出和执行环境绑定的一次性邀请，断线后用 `follow_goal` 继续查原任务。详见[从一句话到交付](docs/jobs.md)。自然语言不等于执行权限，尚未审核的任务不能直接运行。
+
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0.dev23 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0.dev24 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 已在专属 Windows 11 来宾上验证[一次邀请冷启动并登录](docs/desktop.md)：从无人登录开始，经 Workstation 控制台提交一次专用账户密码，确认匹配账户解锁、Explorer 和普通权限输入桌面，再运行 Win32 + UIA 工作包，回收、清理、正常关机。仅限明确接受宿主可审计 HID 参数风险的独立实验账户；不改变 Windows 登录策略。可在不知道窗口标题、类名和控件 ID 的情况下，对已审核的独立 Win32 程序做[首次控件探查](docs/jobs.md)，再用结构摘要约束下一轮操作。
 
@@ -44,7 +46,7 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 
 已审核的命令行程序可通过 `guest/CommandResult.cs` 回收退出码和两路原始输出。`collect_results` 离线核对多个产物，`export-results` 仅供本机操作者导出。需要恢复环境时，先校验所有成果，再由单独授权的 `operator/finish.py` 保留新救援节点并回到锚点，详见[恢复边界](docs/recovery.md)。恢复后若工作站只显示空白主窗口，`desktop_open` 可单独选择关机目标，不会请求开机。
 
-`experiment_report lab project01`（MCP 同名）可在关机和撤权后根据原编号重新核对工作包、九步回执、报告与已记录的冷恢复。`recovery.status=not_recorded` 表示未见此实验单独的恢复记录，并不代表失败或已恢复。`held` 是查询时的目标占用状态，`review_required` 也受它影响。`summary_sha256` 是去除 `ok` 和摘要字段后按键排序、无空格 ASCII JSON 的校验值，不是签名，也不是当前电源、桌面或磁盘状态证明。
+`experiment_report lab project01`（MCP 同名）可在关机和撤权后根据原编号重新核对工作包、九步批处理或十步交互回执、报告与已记录的冷恢复。`recovery.status=not_recorded` 表示未见此实验单独的恢复记录，并不代表失败或已恢复。`held` 是查询时的目标占用状态，`review_required` 也受它影响。`summary_sha256` 是去除 `ok` 和摘要字段后按键排序、无空格 ASCII JSON 的校验值，不是签名，也不是当前电源、桌面或磁盘状态证明。
 
 模型只需工作包编号：`experiment_status` 看是否开放，`run_experiment` 提交一次，断开后用同一编号复查，必要时 `stop_experiment` 请求协作停止。运行入口仅在[明确分离的双策略](docs/jobs.md#让模型用一个编号请求已审核的实验)下开放，模型不持有签发权限。
 
@@ -90,6 +92,8 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `stop_experiment` | `vm, experiment_id` | 仅在邀请策略中提供，请求合作停止，不强制结束进程 |
 | `diagnose` | `vm, experiment_id` | 仅查原证据，区分停止、未确认、会话、结果不符和控制器中断，不自动重试 |
 | `experiment_report` | `vm, experiment_id` | 复核完整实验与冷恢复的独立证据，返回脱敏摘要 |
+| `pursue_goal` | `vm, experiment_id, goal` | 仅在邀请策略中提供，按已绑定的公开目标原文领取一次任务；不解析或执行文本命令 |
+| `follow_goal` | `vm, experiment_id, goal` | 断线重连、进度、异常和完成后取回完整报告；不重复派发 |
 | `installation_result` | `vm, experiment_id` | 只读核对[受限 MSI 安装与卸载试验](docs/jobs.md)的退出、产品证据及登记变化；不派发安装或清理 |
 | `plan_field` | `vm, experiment_id, label` | 从已核验的控件探查和公开字段标签起草一次合成输入验证；不执行、不写文件、不返回来宾文字 |
 | `collect_results` | `vm, experiment_id` | 验证多产物并按槽位返回字节数和摘要，不返回内容 |

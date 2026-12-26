@@ -113,6 +113,42 @@ class Operations(TestCase):
         self.assertEqual(result['reason'], 'operator_stop')
         self.assertFalse(self.fake.calls)
 
+    def test_goal_binding_and_disconnect_observation(self):
+        from vmhand import queue,mission
+        import time
+        with fixture(False) as config,patch('vmhand.workspace.verify',return_value=({},'b'*64)) as verify:
+            config.write_text(config.read_text(encoding='utf8')+'experiment = "mission01"\n', encoding='utf8')
+            e=Engine(load(config),self.fake)
+            key='mission01';goal='验证合成工作包，回收结果后正常关机。'
+            args=dict(vm='lab',experiment_id=key)
+            invitation,start,stop,cycle,retired,hold=queue.paths(e,'lab',key)
+            raw=mission.offer(e.policy.target('lab'),key,'a'*32,int(time.time())+120,mission.fingerprint(goal),
+                              'b'*64,'dedicated','c'*64)
+            queue.write(invitation,raw)
+            self.assertNotIn(goal.encode(),raw)
+            self.assertEqual(e.guide('lab','experiment')['reason'],'exact_goal_required')
+            self.assertEqual(e.call('run_experiment',**args)['reason'],'goal_required')
+            self.assertEqual(e.call('pursue_goal',**args,goal=goal+'!')['reason'],'goal_mismatch')
+            self.assertEqual(e.call('follow_goal',**args,goal=goal)['status'],'available')
+            self.assertFalse(start.exists())
+            verify.return_value=({},'a'*64)
+            self.assertEqual(e.call('pursue_goal',**args,goal=goal)['reason'],'workspace_mismatch')
+            verify.return_value=({},'b'*64)
+            prior=e.paths('lab',key+'-boot')[0];prior.touch()
+            self.assertEqual(e.call('pursue_goal',**args,goal=goal)['reason'],'prior_receipt')
+            self.assertFalse(start.exists());prior.unlink()
+            self.assertEqual(e.call('pursue_goal',**args,goal=goal)['status'],'requested')
+            self.assertEqual(start.read_bytes(),raw)
+            with patch('vmhand.queue.write',side_effect=AssertionError('second submission')):
+                for method in ['pursue_goal','follow_goal']:
+                    self.assertEqual(e.call(method,**args,goal=goal)['next_step'],'wait_experiment')
+            self.assertFalse(cycle.exists());self.assertFalse(hold.exists())
+            self.assertEqual(e.call('stop_experiment',**args)['status'],'stop_requested')
+            self.assertEqual(e.call('follow_goal',**args,goal=goal)['next_step'],'review')
+            queue.write(retired,raw)
+            self.assertTrue(e.call('follow_goal',**args,goal=goal)['operator_retired'])
+            self.assertFalse(self.fake.calls)
+
     def test_single_offer_no_issuer_or_model_paths(self):
         import time
         from vmhand import queue
@@ -593,7 +629,7 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','collect_results','experiment_report','installation_result','plan_field','diagnose','wait_experiment','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','collect_results','experiment_report','installation_result','plan_field','follow_goal','diagnose','wait_experiment','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)

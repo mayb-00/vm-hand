@@ -16,6 +16,7 @@ def main():
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
                          'collect_results': ('vm', 'experiment_id'), 'export-results': ('vm', 'experiment_id'),
                          'experiment_report': ('vm', 'experiment_id'), 'installation_result': ('vm', 'experiment_id'), 'plan_field': ('vm', 'experiment_id', 'label'), 'diagnose': ('vm', 'experiment_id'),
+                         'pursue_goal': ('vm','experiment_id','goal'), 'follow_goal': ('vm','experiment_id','goal'),
                          'wait_experiment': ('vm', 'experiment_id'), 'experiment_status': ('vm', 'experiment_id'), 'run_experiment': ('vm', 'experiment_id'),
                          'stop_experiment': ('vm', 'experiment_id'), 'receipt': ('vm', 'request_id'), 'job_result': ('vm', 'request_id'), 'wait': ('vm', 'goal')}.items():
         cmd = commands.add_parser(name)

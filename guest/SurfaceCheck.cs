@@ -66,6 +66,14 @@ internal static class SurfaceCheck {
                     if (window.ReadLabel(104)!="Ready" || window.ControlIds("Edit").Length!=2) return 3;
                     Reject(delegate { window.ProbeField("Ready","VMHand-Check"); });
                     Reject(delegate { window.ProbeField("Search & check","private"); });
+                    var radios=new[]{"Auto","Small","Large"};
+                    Reject(delegate { window.RadioRoundTrip("Scale",radios,1,2); });
+                    Reject(delegate { window.RadioRoundTrip("Scale",new[]{"Auto","Small"},0,1); });
+#if SURFACE_INTERACTIVE
+                    // The host's non-input desktop can spawn additional input-indicator windows.
+                    // Never adapt Guard to accept them; exercise real selection on the interactive path.
+                    window.RadioRoundTrip("Scale",radios,0,1);
+#endif
                     window.ProbeField("Search & check","VMHand-Example42");
                     Reject(delegate { window.ProbeField("Search & check","VMHand-Overwrite"); });
                     Reject(delegate { window.FillEmpty(105,"private"); });
@@ -86,7 +94,13 @@ internal static class SurfaceCheck {
                     window.Invoke(103,"Convert");
                     window.WaitLabel(104,"ORCHID 42",2000);
                     CheckDescription(window.DescribeControls());
-                } finally { window.CloseAndVerify(); }
+                }
+#if SURFACE_FIXTURE
+                catch(Exception failure) {
+                    Console.WriteLine(failure.GetType().Name);Console.WriteLine(failure.StackTrace);throw;
+                }
+#endif
+                finally { window.CloseAndVerify(); }
                 Reject(delegate { window.ReadLabel(104); });
                 Reject(delegate { window.DescribeControls(); });
             }

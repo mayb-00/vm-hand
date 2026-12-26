@@ -34,6 +34,9 @@ def suggest(engine, vm, goal, request_id=None):
                 return step('review', 'do_not_repeat', 'receipt', request_id=prior)
             return step('review', 'do_not_repeat')
         if state == 'available':
+            if status.get('goal_required'):
+                result['goal_required'] = True
+                return step('check', 'exact_goal_required', 'experiment_status', experiment_id=key)
             return step('check', 'invitation_available', 'experiment_status', experiment_id=key)
         return step('check', 'observe_without_resubmitting', 'experiment_status', experiment_id=key)
     if goal == 'recover':

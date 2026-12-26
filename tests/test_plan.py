@@ -51,9 +51,11 @@ class Check {
         valid = FIRST+ACTIONS+LAST
         pinned = 'projection\tTarget.exe\t'+'a'*64+'\t'+'b'*64+'\n'
         probe = 'probe-field\tSearch\tVMHand-abc123\n'
-        accepted = [pinned+probe,pinned+LAST,valid,valid.replace('\n','\r\n'),FIRST+LAST,FIRST+CAPTURE*9+LAST,
+        radio='radio-roundtrip\tScale\t2\t0\tSmall\tMedium\tLarge\n'
+        accepted = [pinned+radio,pinned+probe,pinned+LAST,valid,valid.replace('\n','\r\n'),FIRST+LAST,FIRST+CAPTURE*9+LAST,
                     FIRST+LAST+CAPTURE+ACTIONS+LAST]
-        rejected = [FIRST+probe,pinned+probe+LAST,pinned+probe.replace('VMHand-',''),
+        rejected = [FIRST+radio,pinned+radio+LAST,pinned+radio.replace('Small','Large'),
+                    pinned+radio.replace('2','3'),pinned+radio.replace('2','0'),FIRST+probe,pinned+probe+LAST,pinned+probe.replace('VMHand-',''),
                     pinned+probe.replace('abc123','a'*25),pinned.replace('Target.exe','Else.exe')+LAST,pinned.replace('b'*64,'b'*63)+LAST,
                     FIRST,FIRST+LAST.rstrip(),FIRST+ACTIONS*6+LAST,FIRST+ACTIONS,
                     FIRST+'exec\t1\tNot supported\n'+LAST,FIRST+LAST.replace('104','0104'),
@@ -89,6 +91,9 @@ namespace VmHand.Sdk {
         public void WaitWindow(string name,string title,int ms) {}
         public void DiscoverWindow(int ms) {}
         public string DescribeControls() { return "1 0 104 label 1 0\\n"; }
+        public void RadioRoundTrip(string label,string[] options,int original,int trial) {
+            if (label!="Scale" || options.Length!=2 || options[0]!="Auto" || original!=0 || trial!=1) throw new Exception();
+        }
         public void ProbeField(string label,string sample) {
             if (label!="Search" || sample!="VMHand-abc123") throw new Exception();
         }
@@ -110,6 +115,7 @@ namespace VmHand.Sdk {
         digest=sha256(b'VHC1\n1 0 104 label 1 0\n').hexdigest()
         first='projection\tTarget.exe\t'+'a'*64+'\t'
         for n,(rows,launched,expected) in enumerate([
+                (first+digest+'\nradio-roundtrip\tScale\t0\t1\tAuto\tSmall\n',True,'radio-restored\n'),
                 (first+digest+'\nprobe-field\tSearch\tVMHand-abc123\n',True,'field-verified\n'),
                 (first+digest+'\n'+LAST,True,'Done\n'),
                 (first+'b'*64+'\n'+LAST,True,None),

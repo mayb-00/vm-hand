@@ -118,8 +118,11 @@ namespace VmHand.Sdk {
         }
         void Guard() {
             var wins=Windows(Zero);
-            Check(wins.Count==1 && wins[0]==root && Class(root)==rootClass && GetWindow(root,4)==Zero &&
-                IsWindowEnabled(root) && GetLastActivePopup(root)==root && Text(root)==rootTitle);
+            Check(wins.Count==1);
+            Check(wins[0]==root && Class(root)==rootClass && GetWindow(root,4)==Zero);
+            Check(IsWindowEnabled(root));
+            Check(GetLastActivePopup(root)==root);
+            Check(Text(root)==rootTitle);
         }
         // Discovery is limited to the launched process. Never publish window identity.
         public void DiscoverWindow(int timeoutMs) {
@@ -303,6 +306,34 @@ namespace VmHand.Sdk {
             Check(Find(GetDlgCtrlID(edit),"Edit")==edit && GetWindow(caption,2)==edit);
             Check((GetWindowLong(edit,-16)&0x824)==0 && Send(edit,0xd2,0,Zero)==Zero);
             Guard();return edit;
+        }
+        IntPtr[] RadioGroup(string caption,string[] options,int selected,IntPtr[] expected) {
+            Guard();IntPtr label=Zero;
+            foreach(var h in Windows(root)) if(Class(h)=="Static" && (GetWindowLong(h,-16)&31)<=2 &&
+                VisibleLabel(Text(h),GetWindowLong(h,-16))==caption) { Check(label==Zero);label=h; }
+            Check(label!=Zero && IsWindowEnabled(label));
+            var buttons=new IntPtr[options.Length];IntPtr previous=label;
+            for(int i=0;i<buttons.Length;i++) {
+                var h=GetWindow(previous,2);
+                Check(Owned(h) && Shown(h) && Find(GetDlgCtrlID(h),"Button")==h && (expected==null || h==expected[i]));
+                int style=GetWindowLong(h,-16);int kind=style&15;
+                Check((kind==4 || kind==9) && (style&0xc0)==0 && VisibleLabel(Text(h),0)==options[i] &&
+                    Send(h,0xf0,0,Zero)==(IntPtr)(i==selected?1:0));
+                buttons[i]=h;previous=h;
+            }
+            var next=GetWindow(previous,2);
+            Check(next==Zero || Role(Class(next),GetWindowLong(next,-16))!="radio");
+            Guard();return buttons;
+        }
+        public void RadioRoundTrip(string caption,string[] options,int original,int trial) {
+            Check(options.Length>=2 && options.Length<=8 && original>=0 && trial>=0 && original!=trial &&
+                  original<options.Length && trial<options.Length && new HashSet<string>(options).Count==options.Length);
+            var controls=RadioGroup(caption,options,original,null);
+            foreach(int index in new[]{trial,original}) {
+                RadioGroup(caption,options,index==trial?original:trial,controls);
+                Send(controls[index],0xf5,0,Zero);Thread.Sleep(150);
+                RadioGroup(caption,options,index,controls);
+            }
         }
         public void ProbeField(string label,string sample) {
             Check(!String.IsNullOrWhiteSpace(label) && label.Length<=100 &&

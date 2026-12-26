@@ -35,7 +35,7 @@ def write(path, raw):
 
 def read(path):
     with checked_path(str(path)).open('rb') as file:
-        return file.read(129)
+        return file.read(385)
 
 
 def state(engine, vm, key):
@@ -45,9 +45,13 @@ def state(engine, vm, key):
     invitation, start, stop, cycle, retired, hold = paths(engine, vm, key)
     require(invitation.is_file(), 'no_experiment')
     raw = read(invitation)
-    m = re.fullmatch(rb'([0-9a-f]{32}) ([0-9]{10}) [0-9a-f]{64}\n', raw)
-    require(m and offer(target, key, m[1].decode(), int(m[2])) == raw, 'invalid_offer')
-    expires = int(m[2])
+    from . import mission
+    if raw.startswith(mission.PREFIX):
+        expires=mission.parse(target,key,raw)['expires']
+    else:
+        m = re.fullmatch(rb'([0-9a-f]{32}) ([0-9]{10}) [0-9a-f]{64}\n', raw)
+        require(m and offer(target, key, m[1].decode(), int(m[2])) == raw, 'invalid_offer')
+        expires = int(m[2])
     status = 'available'
     if os.path.lexists(start):
         require(read(start) == raw, 'request_conflict')
@@ -62,11 +66,17 @@ def state(engine, vm, key):
         status = 'review'
     if os.path.lexists(stop):
         status = 'stop_requested'
-    return dict(vm=vm, experiment_id=key, status=status, dispatched=False), raw
+    info=dict(vm=vm, experiment_id=key, status=status, dispatched=False)
+    if raw.startswith(mission.PREFIX):
+        info['goal_required']=True
+    return info, raw
 
 
-def signal(engine, vm, key, *, cancel=False):
+def signal(engine, vm, key, *, cancel=False, mission=None):
     current, raw = state(engine, vm, key)
+    if not cancel:
+        from .mission import PREFIX
+        require((mission==raw if raw.startswith(PREFIX) else mission is None),'goal_required')
     _, start, stop, _, retired, _ = paths(engine, vm, key)
     if cancel:
         require(not os.path.lexists(retired), 'offer_closed')

@@ -13,6 +13,7 @@ static class SurfacePlan {
     sealed class Step {
         public string Kind, Value, Label;
         public int Id, Index;
+        public string[] Options;
     }
     sealed class Plan {
         public string[] Window;
@@ -69,6 +70,14 @@ static class SurfacePlan {
                 plan.Window=row;
                 continue;
             }
+            if (row[0]=="radio-roundtrip") {
+                Check(lines.Length==2 && plan.Window[0]=="projection" && row.Length>=6 && row.Length<=12);
+                var labels=new string[row.Length-4];Array.Copy(row,4,labels,0,labels.Length);
+                int original=Number(row[2],0,labels.Length-1),trial=Number(row[3],0,labels.Length-1);
+                Check(original!=trial && new HashSet<string>(labels).Count==labels.Length);
+                plan.Steps[0]=new Step { Kind=row[0],Label=row[1],Options=labels,Id=original,Index=trial };
+                return plan;
+            }
             if (row[0]=="probe-field") {
                 Check(lines.Length==2 && plan.Window[0]=="projection" && row.Length==3 && row[1].Length<=100 &&
                       Regex.IsMatch(row[2],@"\AVMHand-[A-Za-z0-9]{1,24}\z"));
@@ -115,6 +124,9 @@ static class SurfacePlan {
                 // On identity loss, never attempt a fallback close or input.
                 foreach (var step in plan.Steps) {
                     switch(step.Kind) {
+                        case "radio-roundtrip":
+                            app.RadioRoundTrip(step.Label,step.Options,step.Id,step.Index);
+                            result.Append("radio-restored\n");break;
                         case "probe-field":
                             app.ProbeField(step.Label,step.Value);
                             result.Append("field-verified\n");break;

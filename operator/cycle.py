@@ -154,7 +154,7 @@ class Cycle:
         finally:
             self.engine.dispatch_guard = old
 
-    def offer(self, issue, approved):
+    def offer(self, issue, approved, *, goal_sha=None):
         require(self.experiment and isinstance(self.expected, str) and
                 (self.expected in (environment.CONTRACT,controls.CONTRACT) or re.fullmatch('[0-9a-f]{64}', self.expected)),
                 'explicit_approval_required')
@@ -164,7 +164,12 @@ class Cycle:
         require(not any(os.path.lexists(p) for p in (invitation, start, stop, retired)), 'not_fresh')
         expires = int(time.time()) + 120
         deadline = time.monotonic() + 120
-        raw = queue.offer(self.target, self.key, secrets.token_hex(16), expires)
+        if goal_sha is None:
+            raw = queue.offer(self.target, self.key, secrets.token_hex(16), expires)
+        else:
+            from vmhand import mission
+            mode='dedicated' if self.console is not None else 'interactive' if self.interactive else 'batch'
+            raw=mission.offer(self.target,self.key,secrets.token_hex(16),expires,goal_sha,approved,mode,self.expected)
         queue.write(invitation, raw)
         try:
             wait_for_request(start, stop, deadline)

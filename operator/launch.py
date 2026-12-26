@@ -62,6 +62,7 @@ def main():
     cli.add_argument('--profile', required=True, type=Path)
     cli.add_argument('--reviewed-sha256', required=True)
     cli.add_argument('--offer-once', action='store_true')
+    cli.add_argument('--goal-file', type=Path, help='One reviewed UTF-8 public goal, no newline')
     cli.add_argument('--interactive', action='store_true')
     cli.add_argument('--dedicated-console', type=Path)
     cli.add_argument('--accept-auditable-hid-profile-sha256')
@@ -91,11 +92,21 @@ def main():
                     'explicit_hid_consent_required')
             cycle.console = runpy.run_path(str(here/'seat.py'))['Dedicated'](
                 cycle, args.dedicated_console, args.accept_auditable_hid_profile_sha256)
+        goal_sha=None
+        if args.goal_file is not None:
+            from vmhand.mission import fingerprint
+            from vmhand.policy import checked_path
+            with checked_path(str(args.goal_file)).open('rb') as f:
+                data=f.read(2049)
+            require(len(data)<=2048,'invalid_goal')
+            goal_sha=fingerprint(data.decode('utf8'))
         if args.offer_once:
             issue = runpy.run_path(str(here/'issue.py'))['issue']
-            result = cycle.offer(issue, args.reviewed_sha256)
+            result = cycle.offer(issue, args.reviewed_sha256,goal_sha=goal_sha)
         else:
             result = cycle.preview()
+            if goal_sha:
+                result['goal_sha256']=goal_sha
         print(json.dumps(result,separators=(',',':')))
     except Denied as exc:
         cli.exit(1, f'{exc}: check original receipts; do not repeat.\n')

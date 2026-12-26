@@ -10,12 +10,18 @@
 | [Vagrant VMware Desktop](https://github.com/hashicorp/vagrant-vmware-desktop) | 虚拟机生命周期和环境提供者设计 | 不要求用户重建为 Vagrant 管理的来宾 |
 | [Packer VMware](https://github.com/vmware/packer-plugin-vmware) | Workstation 命令适配与构建流程 | 制作镜像和操作既有虚拟机是不同任务 |
 | [ZacharyZcR/vmware-mcp](https://github.com/ZacharyZcR/vmware-mcp) | 对比 vmrun、vmcli 和 REST 能力 | 不假定不同通道共用认证 |
-| [havu0/vmware-mcp](https://github.com/havu0/vmware-mcp) | 对比凭据来源与原生参数传递边界 | 不通过模型参数或命令行传递密码 |
+| [havu0/vmware-mcp](https://github.com/havu0/vmware-mcp) | 对比凭据来源与原生参数传递边界 | 模型参数不接收密码；专属登录的 HID 参数有[可还原风险](desktop.md) |
 | [omichelbraga/vmware-mcp](https://github.com/omichelbraga/vmware-mcp) | 对照加密环境下的接口限制 | 上游说明不替代本机验证 |
 
 除官方 SDK 外，上表为调研来源，不打包第三方实现、VMware 二进制文件或真实环境配置。
 
-## 下一步按什么顺序扩展
+## 任务、执行和证据
+
+模型负责把人类目标分解为可验证操作，选择最窄的已有接口，不能通过改写目标文本获得许可。专属实验机可以选择一次性控制台登录，其他环境不继承这一选择。`pursue_goal` 只申请与本机审核绑定的工作包；任务已被领取时，用 `follow_goal`、`wait_experiment` 及原回执接续观察。申请已送达、来宾已执行、输出符合预期、来宾正常关闭、环境已恢复是五项独立结论。
+
+任务机密仅留在经保护的本机目录。程序不保证防范同一宿主账户下的恶意代码。即使不导出文字，程序和产物摘要、控件结构、系统计数也可能透露实验信息，授权时仍应逐项考虑。
+
+## 验证和扩展顺序
 
 1. 先用隔离样机验证真实读写闭环，分别报告每个后端、Workstation 版本和认证条件。特别核对加密实例的管理窗口与 CLI 并不一定共享解锁状态。
 2. 增加范围受限的来宾作业和结果文件交接。优先支持登记好的任务、固定输入输出和独立回执，不默认授予模型任意命令执行或任意主机路径访问。
