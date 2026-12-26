@@ -27,6 +27,7 @@
 !/operator/form.py
 !/operator/recover_report.py
 !/operator/after.py
+!/operator/adapt.py
 !/tests/
 !/tests/*.py
 !/docs/

@@ -25,7 +25,7 @@ class Scoped(Policy):
         require(digest(checked_path(str(self.profile))) == self.profile_hash, 'profile_changed')
 
 
-def scoped(config, profile, vm, key, approved, *, interactive=False):
+def private_scope(config, profile, vm, key, approved, *, interactive=False):
     public = load(config)
     target = public.target(vm)
     require(len(public.targets)==1 and not target.actions and target.experiment == key and
@@ -51,6 +51,14 @@ def scoped(config, profile, vm, key, approved, *, interactive=False):
     private = _validated(public.source, public.fingerprint, raw)
     policy = Scoped(**vars(private), profile=profile, profile_hash=fingerprint)
     policy.current()
+    return policy
+
+
+def scoped(config, profile, vm, key, approved, *, interactive=False):
+    policy = private_scope(config, profile, vm, key, approved, interactive=interactive)
+    request = Engine(policy).paths(vm,key)[0]
+    require(not any(os.path.lexists(path) for path in (request.with_suffix('.precommit'),request.with_suffix('.ready'),
+                workspace.paths(policy,policy.target(vm),key)[0].with_suffix('.adapt'))), 'adaptation_reserved')
     original = workspace.verify(policy,policy.target(vm),key)[1]
     require(original == approved, 'approval_mismatch')
     return policy
@@ -60,13 +68,17 @@ def main():
     cli = argparse.ArgumentParser(allow_abbrev=False)
     cli.add_argument('--config', required=True, type=Path)
     cli.add_argument('--profile', required=True, type=Path)
-    cli.add_argument('--reviewed-sha256', required=True)
+    cli.add_argument('--reviewed-sha256')
+    cli.add_argument('--adapt-field', nargs=2, metavar=('DISCOVERY','LABEL'))
+    cli.add_argument('--field-runner',type=Path)
+    cli.add_argument('--approve-adaptation')
+    cli.add_argument('--precommit',action='store_true')
     cli.add_argument('--offer-once', action='store_true')
     cli.add_argument('--goal-file', type=Path, help='One reviewed UTF-8 public goal, no newline')
     cli.add_argument('--interactive', action='store_true')
     cli.add_argument('--dedicated-console', type=Path)
     cli.add_argument('--accept-auditable-hid-profile-sha256')
-    output = cli.add_mutually_exclusive_group(required=True)
+    output = cli.add_mutually_exclusive_group()
     output.add_argument('--windows-environment', action='store_true')
     output.add_argument('--discover-controls', action='store_true')
     output.add_argument('--expected-report-sha256')
@@ -75,16 +87,52 @@ def main():
     args = cli.parse_args()
     try:
         require(os.name == 'nt', 'windows_required')
+        here = Path(__file__).resolve().parent
+        goal_sha=None
+        if args.goal_file is not None:
+            from vmhand.mission import fingerprint
+            with checked_path(str(args.goal_file)).open('rb') as f:
+                data=f.read(2049)
+            require(len(data)<=2048,'invalid_goal')
+            goal=data.decode('utf8')
+            goal_sha=fingerprint(goal)
         expected = args.expected_report_sha256
+        if args.adapt_field is not None:
+            require(args.interactive and args.field_runner and goal_sha and args.reviewed_sha256 is None and
+                    expected is None and not args.windows_environment and not args.discover_controls and
+                    int(args.offer_once)+int(args.precommit)==int(args.approve_adaptation is not None),'invalid_adaptation')
+            helper = runpy.run_path(str(here/'adapt.py'))
+            reader = Engine(load(args.config))
+            source,label = args.adapt_field
+            consent = args.accept_auditable_hid_profile_sha256
+            require((args.dedicated_console is None and consent is None) or
+                    (args.dedicated_console and consent and digest(checked_path(str(args.dedicated_console)))==consent),
+                    'explicit_hid_consent_required')
+            record = helper['contract'](reader,args.vm,source,args.experiment_id,label,args.field_runner,goal,consent,args.profile)
+            if not args.offer_once:
+                if args.precommit:
+                    helper['precommit'](reader,record,args.approve_adaptation)
+                print(json.dumps(dict(**record,dispatched=False,staged=False,precommitted=args.precommit)))
+                return
+            prepared = helper['derive'](reader,record,args.approve_adaptation,args.field_runner,goal,args.profile)
+            info = prepared[0]
+            args.reviewed_sha256 = info['archive_sha256']
+            expected = info['expected_report_sha256']
+        else:
+            require(not args.precommit and args.field_runner is None and args.approve_adaptation is None and args.reviewed_sha256 and
+                    (expected or args.windows_environment or args.discover_controls),'explicit_approval_required')
         if args.windows_environment:
             expected = environment.CONTRACT
         elif args.discover_controls:
             expected = controls.CONTRACT
         else:
             require(re.fullmatch('[a-f0-9]{64}',expected), 'invalid_report_digest')
-        engine = Engine(scoped(args.config,args.profile,args.vm,args.experiment_id,args.reviewed_sha256,
-                               interactive=args.interactive))
-        here = Path(__file__).resolve().parent
+        factory = private_scope if args.adapt_field is not None else scoped
+        engine = Engine(factory(args.config,args.profile,args.vm,args.experiment_id,args.reviewed_sha256,
+                                interactive=args.interactive))
+        if args.adapt_field is not None:
+            require(engine.policy.fingerprint == info['policy_sha256'] and
+                    engine.policy.profile_hash == record['profile_sha256'],'policy_changed')
         cycle = runpy.run_path(str(here/'cycle.py'))['Cycle'](engine,args.vm,args.experiment_id,
                                                               experiment=True,expected=expected,interactive=args.interactive)
         if args.dedicated_console or args.accept_auditable_hid_profile_sha256 is not None:
@@ -92,14 +140,9 @@ def main():
                     'explicit_hid_consent_required')
             cycle.console = runpy.run_path(str(here/'seat.py'))['Dedicated'](
                 cycle, args.dedicated_console, args.accept_auditable_hid_profile_sha256)
-        goal_sha=None
-        if args.goal_file is not None:
-            from vmhand.mission import fingerprint
-            from vmhand.policy import checked_path
-            with checked_path(str(args.goal_file)).open('rb') as f:
-                data=f.read(2049)
-            require(len(data)<=2048,'invalid_goal')
-            goal_sha=fingerprint(data.decode('utf8'))
+        if args.adapt_field is not None:
+            engine.policy.current()
+            helper['stage'](reader,prepared,info['approval_sha256'],record)
         if args.offer_once:
             issue = runpy.run_path(str(here/'issue.py'))['issue']
             result = cycle.offer(issue, args.reviewed_sha256,goal_sha=goal_sha)

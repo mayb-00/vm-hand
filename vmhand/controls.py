@@ -58,13 +58,17 @@ def target_digest(blob):
         require(False,'invalid_discovery_bundle')
 
 
-def plan_field(engine,vm,experiment_id,label):
-    """Draft only. Never write a file, register an invitation or dispatch a command."""
-    from .workspace import LIMIT,paths
+def validate_label(label):
     import unicodedata
     require(isinstance(label,str) and 1<=len(label)<=100 and label.strip()==label and
             unicodedata.normalize('NFC',label)==label and all(c.isprintable() and ord(c)<=0xffff for c in label),
             'invalid_field_label')
+
+
+def plan_field(engine,vm,experiment_id,label):
+    """Draft only. Never write a file, register an invitation or dispatch a command."""
+    from .workspace import LIMIT,paths
+    validate_label(label)
     proof=engine.experiment_report(vm,experiment_id)
     status=proof['experiment']
     require(not proof['review_required'] and status.get('contract')==CONTRACT and
