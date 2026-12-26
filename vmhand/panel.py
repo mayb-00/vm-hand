@@ -70,6 +70,8 @@ def verify_config(target):
     require(target.pipe is not None, 'panel_disabled')
     expected = {'serial0.present': 'true', 'serial0.filetype': 'pipe', 'serial0.pipe.endpoint': 'server',
                 'serial0.filename': PREFIX + target.pipe}
+    if getattr(target,'dedicated_4g',False) is True:
+        expected['memsize']='4096'
     checked_path(str(target.vmx))
     require(target.vmx.stat().st_size <= 2 * 1024 * 1024, 'vmx_limit')
     seen = set()

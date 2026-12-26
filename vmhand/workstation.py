@@ -8,7 +8,7 @@ import threading
 import time
 
 from . import panel
-from .policy import BROKER_ACTIONS, Denied, checked_path, require
+from .policy import desktop_floor, BROKER_ACTIONS, Denied, checked_path, require
 
 MAX_OUTPUT = 262144
 
@@ -200,7 +200,7 @@ class Workstation:
             saved.require_cold(vm.vmx)
             require(self.vmrun('list').strip() == b'Total running VMs: 0' and
                     self.status(vm)['power'] == 'off', 'cold_required')
-            require(available_mib() >= max(8192, vm.min_free_mib), 'low_memory')
+            require(available_mib() >= desktop_floor(vm), 'low_memory')
 
         guard()
         desktop = Desktop(exe, vm.vmx.stem, guard, home=True)
@@ -237,7 +237,7 @@ class Workstation:
                 saved.require_cold(vm.vmx)
             require(self.vmrun('list').strip() == b'Total running VMs: 0' and
                     self.status(vm)['power'] == ('suspended' if resume else 'off'), 'boot_state_changed')
-            require(available_mib() >= max(8192, vm.min_free_mib), 'low_memory')
+            require(available_mib() >= desktop_floor(vm), 'low_memory')
 
         proof = saved.freeze(vm.vmx) if resume else None
         guard()

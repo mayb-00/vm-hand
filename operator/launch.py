@@ -12,7 +12,7 @@ import tomllib
 from vmhand import environment, workspace, controls
 from vmhand.engine import Engine
 from vmhand.experiment import INTERACTIVE, STEPS
-from vmhand.policy import Policy, Denied, _validated, checked_path, load, digest, require
+from vmhand.policy import desktop_floor, Policy, Denied, _validated, checked_path, load, digest, require
 
 
 @dataclass(frozen=True)
@@ -29,7 +29,7 @@ def private_scope(config, profile, vm, key, approved, *, interactive=False):
     public = load(config)
     target = public.target(vm)
     require(len(public.targets)==1 and not target.actions and target.experiment == key and
-            target.pipe and target.min_free_mib >= 8192, 'invitation_scope')
+            target.pipe and target.min_free_mib >= desktop_floor(target), 'invitation_scope')
     require(isinstance(approved,str) and re.fullmatch('[a-f0-9]{64}',approved), 'explicit_approval_required')
     profile = checked_path(str(profile))
     require(profile.stat().st_size <= 4096 and profile != public.source, 'invalid_profile')
@@ -44,7 +44,7 @@ def private_scope(config, profile, vm, key, approved, *, interactive=False):
     # read and no copying of grants or unrelated targets. Reuse all normal policy validation.
     steps = INTERACTIVE if interactive else STEPS
     actions = list(dict.fromkeys(action for action, _ in steps))
-    spec = dict(vmx=str(target.vmx), min_free_mib=target.min_free_mib, gui_start=target.gui_start,
+    spec = dict(vmx=str(target.vmx), dedicated_4g=target.dedicated_4g, min_free_mib=target.min_free_mib, gui_start=target.gui_start,
                 pipe=target.pipe, actions=actions, broker=dict(params, ticket=True, workspace=key,
                                                              workspace_hash=approved))
     raw = dict(workstation=str(public.root), hashes=public.hashes, state=str(public.state), vm={vm:spec})

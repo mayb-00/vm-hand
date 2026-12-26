@@ -13,7 +13,7 @@ import time
 from vmhand import queue, workspace, environment, controls
 from vmhand.experiment import INTERACTIVE, STEPS as EXPERIMENT
 from vmhand.engine import Engine, append
-from vmhand.policy import BROKER_ACTIONS, Denied, TOKEN, checked_path, digest, load, require
+from vmhand.policy import desktop_floor, BROKER_ACTIONS, Denied, TOKEN, checked_path, digest, load, require
 from vmhand.setup import verify_publisher
 from vmhand.workstation import recent_tools
 
@@ -82,7 +82,7 @@ class Cycle:
     def preview(self):
         e, vm, target = self.engine, self.vm, self.target
         require(len(e.policy.targets) == 1 and set(target.actions) == set(self.actions) and
-                target.broker and target.broker.ticket and target.min_free_mib >= 8192, 'cycle_scope')
+                target.broker and target.broker.ticket and target.min_free_mib >= desktop_floor(target), 'cycle_scope')
         require(not os.path.lexists(self.record), 'cycle_already_reserved')
         self.guard('off')
         dll = checked_path(str(e.policy.root/'vix.dll'))

@@ -221,7 +221,8 @@ class Engine:
         require(type(controller_mib) is int and 0 <= controller_mib <= 8192 and
                 type(seconds) is int and 0 <= seconds <= 120, 'invalid_memory_window')
         self.policy.current()
-        floor = max(8192, self.policy.target(vm).min_free_mib)
+        from .policy import desktop_floor
+        floor = desktop_floor(self.policy.target(vm))
         low = high = available_mib()
         start = last = time.monotonic()
         samples, below = 1, int(low < floor)
@@ -366,11 +367,12 @@ class Engine:
         if action == 'cancel_sysprep':
             observed = self.guest_panel(vm)
             require(observed['window'] == 'cancel-available' and observed['guest_permits_cancel'], 'guest_consent_required')
+        if action in ('desktop_open','desktop_start','desktop_resume'):
+            from .policy import desktop_floor
+            require(target.min_free_mib >= desktop_floor(target), 'boot_guard_required')
         if action == 'desktop_open':
-            require(target.min_free_mib >= 8192, 'boot_guard_required')
             self.backend.desktop_open(target, execute=False)
         if action in ('desktop_start', 'desktop_resume'):
-            require(target.min_free_mib >= 8192, 'boot_guard_required')
             self.backend.desktop_start(target, execute=False, resume=action == 'desktop_resume')
         if action == 'desktop_shutdown':
             self.backend.desktop_shutdown(target, execute=False)

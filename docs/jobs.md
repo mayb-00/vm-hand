@@ -52,7 +52,7 @@ J 会话最多 15 分钟、800 个请求、262144 字节输入。单帧最多 64
 
 ### 一次冷启动实验与结果验收
 
-适用于专用、已关机、没有其他使用者的实验机。在批处理策略中再加 `desktop_start`、`tools_session`、`desktop_shutdown`，配置专用串口和至少 8192 MiB 门槛。工作包编号同时作为实验编号。建立预期结果的独立测试样本，不从待测程序自己的结果生成预期值。
+适用于专用、已关机、没有其他使用者的实验机。在批处理策略中再加 `desktop_start`、`tools_session`、`desktop_shutdown`，配置专用串口和默认至少 8192 MiB 门槛（[单目标 4 GiB 专属实验机例外](desktop.md)）。工作包编号同时作为实验编号。建立预期结果的独立测试样本，不从待测程序自己的结果生成预期值。
 
 ```text
 python -I operator/cycle.py --config <策略绝对路径> lab project01 --experiment

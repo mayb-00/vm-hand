@@ -61,6 +61,14 @@ class Target:
     broker: Broker | None = None
     sample: tuple[Path, str] | None = None
     experiment: str | None = None
+    dedicated_4g: bool = False
+
+
+def desktop_floor(target):
+    if getattr(target,'dedicated_4g',False) is True:
+        require(target.min_free_mib==7680 and target.pipe and not set(target.actions).intersection(('start','resume','desktop_resume')), 'invalid_lab_floor')
+        return 7680
+    return max(8192,target.min_free_mib)
 
 
 @dataclass(frozen=True)
@@ -113,7 +121,7 @@ def _validated(path, identity, raw):
     for name, spec in raw['vm'].items():
         require(NAME.fullmatch(name) and isinstance(spec, dict))
         require(not re.fullmatch('con|prn|aux|nul|com[0-9]|lpt[0-9]', name))
-        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start', 'pipe', 'broker', 'sample', 'experiment'})
+        require('vmx' in spec and set(spec) <= {'vmx', 'actions', 'min_free_mib', 'gui_start', 'pipe', 'broker', 'sample', 'experiment', 'dedicated_4g'})
         vmx = checked_path(spec['vmx'])
         require(vmx.suffix.lower() == '.vmx' and vmx.parent != state and not state.is_relative_to(vmx.parent))
         require(all(not os.path.samefile(vmx, t.vmx) and vmx.parent != t.vmx.parent for t in targets.values()))
@@ -167,7 +175,10 @@ def _validated(path, identity, raw):
         if experiment is not None:
             require(not acts and isinstance(experiment, str) and TOKEN.fullmatch(experiment) and len(experiment) <= 40,
                     'invalid_experiment_policy')
-        targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe, broker, sample, experiment)
+        lab = spec.get('dedicated_4g',False)
+        require(type(lab) is bool and (not lab or len(raw['vm'])==1),'invalid_lab_floor')
+        targets[name] = Target(name, vmx, tuple(acts), floor, gui, pipe, broker, sample, experiment,lab)
+        desktop_floor(targets[name])
     excluded = [root, state, *(target.vmx.parent for target in targets.values())]
     for target in targets.values():
         if target.broker:

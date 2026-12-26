@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZipInfo
 
 from vmhand import controls, mission, queue, workspace
 from vmhand.experiment import INTERACTIVE, STEPS
-from vmhand.policy import checked_path, require
+from vmhand.policy import checked_path, desktop_floor, require
 
 
 def sha(data):
@@ -27,7 +27,7 @@ def contract(engine, vm, source, key, label, runner, goal, console_digest, profi
     policy.current()
     target = policy.target(vm)
     require(len(policy.targets)==1 and not target.actions and target.experiment==key and source!=key and
-            target.min_free_mib>=8192 and target.pipe,'invitation_scope')
+            target.min_free_mib>=desktop_floor(target) and target.pipe,'invitation_scope')
     queue.paths(engine,vm,source)
     queue.paths(engine,vm,key)
     controls.validate_label(label)
@@ -154,7 +154,7 @@ def prepare(engine, vm, source, key, label, runner, goal, console_digest=None):
     policy.current()
     target = policy.target(vm)
     require(len(policy.targets) == 1 and not target.actions and target.experiment == key and
-            source != key and target.min_free_mib >= 8192 and target.pipe, 'invitation_scope')
+            source != key and target.min_free_mib >= desktop_floor(target) and target.pipe, 'invitation_scope')
     proof = engine.experiment_report(vm, source)
     draft = controls.plan_field(engine, vm, source, label)
     require(len(draft['candidate_pairs']) == 1, 'selection_not_unique')

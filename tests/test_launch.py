@@ -46,6 +46,28 @@ vix_hash="{'b'*64}"
         with self.assertRaisesRegex(Denied,'profile_changed'):
             policy.current()
 
+    def test_explicit_dedicated_4g_only(self):
+        from vmhand import panel
+        from vmhand.policy import desktop_floor
+        original=self.config.read_text(encoding='utf8')
+        self.assertEqual(desktop_floor(load(self.config).target('lab')),8192)
+        for extra in ('dedicated_4g=true','dedicated_4g=true\nmin_free_mib=7679','dedicated_4g=1'):
+            self.config.write_text(original+extra+'\n',encoding='utf8')
+            with self.assertRaises(Denied):load(self.config)
+        self.config.write_text(original+'min_free_mib=7680\n',encoding='utf8')
+        with self.assertRaises(Denied):scoped(self.config,self.profile,'lab','project01',self.approved)
+        self.config.write_text(original+'min_free_mib=7680\ndedicated_4g=true\n',encoding='utf8')
+        target=scoped(self.config,self.profile,'lab','project01',self.approved,interactive=True).target('lab')
+        self.assertEqual(desktop_floor(target),7680)
+        base='serial0.present = "TRUE"\nserial0.fileType = "pipe"\nserial0.fileName = "'+panel.PREFIX+target.pipe+'"\n'
+        for mem in ('','memsize="8192"','memsize="4096"\nMemSize="4096"'):
+            target.vmx.write_text(base+mem,encoding='ascii')
+            with self.assertRaises(Denied):panel.verify_config(target)
+        target.vmx.write_text(base+'memsize="4096"',encoding='ascii')
+        panel.verify_config(target)
+        self.config.write_text(original.replace('actions = []','actions = ["desktop_resume"]').split('experiment=')[0]+'min_free_mib=7680\ndedicated_4g=true\n',encoding='utf8')
+        with self.assertRaises(Denied):load(self.config)
+
     def test_interactive_scope_has_no_batch(self):
         policy = scoped(self.config,self.profile,'lab','project01',self.approved,interactive=True)
         actions = policy.target('lab').actions
