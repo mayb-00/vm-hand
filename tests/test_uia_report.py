@@ -111,6 +111,20 @@ class AutomationReports(TestCase):
         self.assertEqual(find(ancestor_index=0,projection_sha256='a'*64)['candidate_indices'],[1,2,3,4])
         nested=find(ancestor_index=3,projection_sha256='a'*64,role='checkbox')
         self.assertEqual((nested['structural_state'],nested['candidate_indices']),('unique',[4]))
+        self.assertNotIn('reference',find(role='checkbox'))
+        self.assertNotIn('reference',find(role='calendar'))
+        ref=nested['reference']
+        self.assertEqual([r[0] for r in ref['path']],[0,1,3,4])
+        self.assertTrue(ref['projected_path_enabled'])
+        self.assertFalse(ref['action_authorized'])
+        import json
+        raw=json.dumps(ref,sort_keys=True,separators=(',',':')).encode('ascii')
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),nested['reference_sha256'])
+        status['automation'][3]['enabled']=False
+        disabled=find(ancestor_index=3,projection_sha256='a'*64,role='checkbox')
+        self.assertFalse(disabled['reference']['projected_path_enabled'])
+        self.assertNotEqual(disabled['reference_sha256'],nested['reference_sha256'])
+        status['automation'][3]['enabled']=True
         for pin in (None,'b'*64):
             with self.assertRaisesRegex(Denied,'projection_mismatch'):find(ancestor_index=1,projection_sha256=pin)
         for role in ('Button','*','checkbox ',False,['checkbox']):

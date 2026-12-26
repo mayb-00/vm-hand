@@ -222,7 +222,26 @@ def ui_map(engine,vm,experiment_id,target_sha256,*,role=None,ancestor_index=None
     if projection_sha256 is not None or ancestor_index is not None:
         require(type(projection_sha256) is str and projection_sha256==status['report_sha256'],'projection_mismatch')
     if role is not None or ancestor_index is not None:
-        extra['query']=_map_candidates(rows,contract,role,ancestor_index)
+        query=_map_candidates(rows,contract,role,ancestor_index)
+        extra['query']=query
+        if query['structural_state']=='unique':
+            import hashlib
+            by_index={row[0]:row for row in rows}
+            index,=query['candidate_indices']
+            path=[]
+            cursor=index
+            while cursor in by_index:
+                require(len(path)<len(rows),'invalid_ui_ancestor')
+                path.append(by_index[cursor])
+                cursor=by_index[cursor][1]
+            require(cursor==(-1 if contract==AUTOMATION else 0),'invalid_ui_ancestor')
+            ref=dict(schema='ui-reference-1',vm=vm,experiment_id=experiment_id,contract=contract,
+                     target_sha256=target_sha256,projection_sha256=status['report_sha256'],
+                     role=role,ancestor_index=ancestor_index,index=index,path=path[::-1],
+                     projected_path_enabled=all(row[3] for row in path),action_authorized=False)
+            raw=json.dumps(ref,sort_keys=True,separators=(',',':'),allow_nan=False).encode('ascii')
+            query['reference']=ref
+            query['reference_sha256']=hashlib.sha256(raw).hexdigest()
     return dict(schema='ui-map-v1',vm=vm,experiment_id=experiment_id,contract=contract,**extra,
                 target_sha256=target_sha256,projection_sha256=status['report_sha256'],
                 columns=['index','parent','role','enabled','mask'],bits_low_first=flags,
