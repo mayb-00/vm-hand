@@ -88,6 +88,7 @@ def main():
     output.add_argument('--windows-environment', action='store_true')
     output.add_argument('--discover-controls', action='store_true')
     output.add_argument('--discover-uia', action='store_true')
+    output.add_argument('--public-render-reviewed-sha256')
     output.add_argument('--expected-report-sha256')
     cli.add_argument('vm')
     cli.add_argument('experiment_id')
@@ -113,7 +114,7 @@ def main():
         require((args.field_runner if checkbox else args.checkbox_runner) is None,'invalid_adaptation')
         if selection is not None:
             require(args.interactive and runner and goal_sha and args.reviewed_sha256 is None and
-                    expected is None and not args.windows_environment and not args.discover_controls and not args.discover_uia and
+                    expected is None and not args.windows_environment and not args.discover_controls and not args.discover_uia and args.public_render_reviewed_sha256 is None and
                     int(args.offer_once)+int(args.precommit)==int(args.approve_adaptation is not None),'invalid_adaptation')
             helper = runpy.run_path(str(here/'adapt.py'))
             reader = Engine(load(args.config))
@@ -143,9 +144,12 @@ def main():
             expected = info['expected_report_sha256']
         else:
             require(args.source_goal_file is None and args.wait_source is None and not args.precommit and args.field_runner is None and args.approve_adaptation is None and args.reviewed_sha256 and
-                    (expected or args.windows_environment or args.discover_controls or args.discover_uia),'explicit_approval_required')
+                    (expected or args.windows_environment or args.discover_controls or args.discover_uia or args.public_render_reviewed_sha256),'explicit_approval_required')
         if args.windows_environment:
             expected = environment.CONTRACT
+        elif args.public_render_reviewed_sha256 is not None:
+            require(args.interactive and args.public_render_reviewed_sha256==args.reviewed_sha256,'public_render_review_required')
+            expected=controls.VISUAL
         elif args.discover_uia:
             expected = controls.AUTOMATION
         elif args.discover_controls:

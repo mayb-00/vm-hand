@@ -10,7 +10,8 @@ from .workspace import report_paths
 
 CONTRACT = 'windows-controls-v1'
 AUTOMATION = 'windows-uia-v1'
-SURVEYS = (CONTRACT, AUTOMATION)
+VISUAL = 'windows-public-render-v1'
+SURVEYS = (CONTRACT, AUTOMATION, VISUAL)
 ROLES = frozenset('button checkbox radio group label static edit combo list tree listview tabs other'.split())
 ROW = re.compile(rb'([1-9][0-9]{0,2}) (0|[1-9][0-9]{0,2}) (0|-?[1-9][0-9]{0,9}) ([a-z]{1,8}) ([01]) ([01])')
 
@@ -58,12 +59,25 @@ def decode_uia(raw):
     return nodes
 
 
+def decode_visual(raw):
+    error='unexpected_report'
+    require(type(raw) is bytes and len(raw)<=420,error)
+    match=re.fullmatch(rb'VHV1 ([1-9][0-9]{1,3}) ([1-9][0-9]{1,3}) ([1-9][0-9]{1,2})\n((?:[0-9a-f]{24}\n){16})',raw)
+    require(match is not None,error)
+    width,height,dpi=map(int,match.groups()[:3])
+    grid=match[4].decode('ascii').splitlines()
+    require(48<=width<=1600 and 32<=height<=1000 and 96<=dpi<=384 and len(set(''.join(grid)))>1,error)
+    return dict(client_width=width,client_height=height,window_dpi=dpi,luma_hex=grid,
+                source='client_render',screen_visibility='not_proven',action_authorized=False)
+
+
 def verified(engine,vm,key,report,contract=CONTRACT):
     path,_=report_paths(engine.policy,engine.policy.target(vm),key)
     with checked_path(str(path)).open('rb') as stream:
         raw=stream.read(4609)
     require(len(raw)==report['report_bytes'] and hashlib.sha256(raw).hexdigest()==report['report_sha256'],'report_mismatch')
     require(contract in SURVEYS,'unexpected_report')
+    if contract==VISUAL:return decode_visual(raw)
     return decode_uia(raw) if contract==AUTOMATION else decode(raw)
 
 
@@ -174,7 +188,7 @@ def probe_options(engine,vm,experiment_id,target_sha256):
         fields=field_candidates(status['controls'])
         add(adaptation.FIELD,fields,['public_label','empty_nonsecret_edit','no_submission'])
         add(adaptation.ROUNDTRIP,fields,['unique_public_label','empty_nonsecret_edit','safe_to_clear','no_submission'],unique=False)
-    else:
+    elif contract==AUTOMATION:
         nodes=status['automation']
         add(adaptation.CHECKBOX,checkbox_candidates(nodes,False),['public_label','disposable_target','initially_off'])
         add(adaptation.GROUP,checkbox_candidates(nodes,True),

@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using VmHand.Sdk;
-#if SURFACE_CHECKBOX || REQUIRE_OWNED_STARTUP
+#if SURFACE_CHECKBOX || REQUIRE_OWNED_STARTUP || SURFACE_VISUAL
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -57,7 +57,7 @@ internal static class Discover {
             int index=groupName!=null ? -1 : Int32.Parse(match.Groups[3].Value,System.Globalization.CultureInfo.InvariantCulture);
             if(index>127 || label!=label.Trim() || !label.IsNormalized()) return 3;
 #endif
-#if SURFACE_CHECKBOX || REQUIRE_OWNED_STARTUP
+#if SURFACE_CHECKBOX || REQUIRE_OWNED_STARTUP || SURFACE_VISUAL
             DisposableScope.Enter();
 #endif
             using (var window=new NativeSurface("Target.exe",approved)) {
@@ -67,6 +67,8 @@ internal static class Discover {
 #if SURFACE_CHECKBOX
                     window.VerifyCheckbox(match.Groups[2].Value,index,label,groupName);
                     tree=groupName==null ? "checkbox-off-on-off\n" : "group-checkbox-off-on-off\n";
+#elif SURFACE_VISUAL
+                    tree=window.PublicGrid();
 #elif SURFACE_UIA
                     tree="VHU1\n"+window.DescribeAutomation(); // Stable samples twice on one MTA.
 #else

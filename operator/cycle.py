@@ -274,6 +274,8 @@ class Cycle:
                 if self.expected == environment.CONTRACT:
                     audit.update(contract=environment.CONTRACT,
                                  environment=environment.verified(e,vm,self.key,report))
+                elif self.expected==controls.VISUAL:
+                    audit.update(contract=self.expected,visual=controls.verified(e,vm,self.key,report,self.expected))
                 elif self.expected==controls.AUTOMATION:
                     audit.update(contract=self.expected,automation=controls.verified(e,vm,self.key,report,self.expected))
                 elif self.expected==controls.CONTRACT:

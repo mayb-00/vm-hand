@@ -106,6 +106,8 @@ def inspect(engine, vm, key):
             require(report['exit_code'] == 0, 'unexpected_report')
             if expected==controls.CONTRACT:
                 result.update(contract=expected, controls=controls.verified(engine,vm,key,report))
+            elif expected==controls.VISUAL:
+                result.update(contract=expected,visual=controls.verified(engine,vm,key,report,expected))
             elif expected==controls.AUTOMATION:
                 result.update(contract=expected, automation=controls.verified(engine,vm,key,report,expected))
             elif measured:

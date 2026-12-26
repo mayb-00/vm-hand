@@ -1,10 +1,12 @@
-param([Parameter(Mandatory)][string]$Target,[Parameter(Mandatory)][string]$Sha256,[Parameter(Mandatory)][string]$Output,[switch]$Automation,[string]$CheckboxPlan,[switch]$DisposableTarget,[switch]$RequireOwnedStartup)
+param([Parameter(Mandatory)][string]$Target,[Parameter(Mandatory)][string]$Sha256,[Parameter(Mandatory)][string]$Output,[switch]$Automation,[string]$CheckboxPlan,[switch]$DisposableTarget,[switch]$RequireOwnedStartup,[string]$PublicRenderSha256)
 $ErrorActionPreference='Stop'
 if ($Sha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $Target -notmatch '\.exe\z' -or (Test-Path -LiteralPath $Output)) {throw 'Invalid discovery package'}
+$render=$PSBoundParameters.ContainsKey('PublicRenderSha256')
+if ($render -and ($PublicRenderSha256 -cne $Sha256 -or -not $DisposableTarget -or $Automation -or $RequireOwnedStartup -or $PSBoundParameters.ContainsKey('CheckboxPlan'))) {throw 'Separate reviewed public target required'}
 if ($RequireOwnedStartup -and (-not $DisposableTarget -or (-not $Automation -and -not $CheckboxPlan))) {throw 'Startup observation requires a disposable UIA target'}
 if ($PSBoundParameters.ContainsKey('CheckboxPlan')) {
     if (-not $DisposableTarget -or $Automation -or -not $CheckboxPlan) {throw 'Checkbox mode requires an approved disposable target'}
-} elseif ($DisposableTarget -and -not $RequireOwnedStartup) {throw 'Unexpected disposable mode'}
+} elseif ($DisposableTarget -and -not $RequireOwnedStartup -and -not $render) {throw 'Unexpected disposable mode'}
 $file=Get-Item -LiteralPath $Target
 if ($file.Length -lt 1 -or $file.Length -gt 15MB) {throw 'Invalid image size'}
 # PowerShell 5 may inherit a PS7-only module path on CI hosts. Do not depend on Get-FileHash.
@@ -25,6 +27,7 @@ if (-not (Test-ImageDigest $image)) {throw 'Copy mismatch'}
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $program=Join-Path $dir 'Experiment.exe'
 $extra=@()
+if ($render) { $extra+=@('/define:SURFACE_VISUAL','/r:System.Drawing.dll',(Join-Path $PSScriptRoot 'PublicRender.cs')) }
 if ($RequireOwnedStartup) { $extra+=@('/define:REQUIRE_OWNED_STARTUP') }
 if ($CheckboxPlan) {
     $plan=Get-Item -LiteralPath $CheckboxPlan

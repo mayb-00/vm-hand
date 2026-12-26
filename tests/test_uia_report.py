@@ -31,12 +31,14 @@ class AutomationReports(TestCase):
             self.assertFalse(bad.exists())
             plan=Path(tmp)/'checkbox.tsv'
             plan.write_bytes(b'invalid plan for compiler test')
-            for args in (['-RequireOwnedStartup','-Automation'],['-RequireOwnedStartup','-DisposableTarget'],
+            visual=['-PublicRenderSha256',hashlib.sha256(target.read_bytes()).hexdigest()]
+            for args in (visual,visual+['-DisposableTarget','-Automation'],['-PublicRenderSha256','0'*64,'-DisposableTarget'],
+                         ['-RequireOwnedStartup','-Automation'],['-RequireOwnedStartup','-DisposableTarget'],
                          ['-RequireOwnedStartup','-CheckboxPlan',plan],['-DisposableTarget','-Automation']):
                 reject=subprocess.run([*command,hashlib.sha256(target.read_bytes()).hexdigest(),'-Output',bad,*args],
                                       cwd=tmp,env=env,timeout=45,capture_output=True)
                 self.assertNotEqual(reject.returncode,0);self.assertFalse(bad.exists())
-            for mode,extra in (('native',[]),('uia',['-Automation']),('toggle',['-CheckboxPlan',plan,'-DisposableTarget']),
+            for mode,extra in (('native',[]),('render',visual+['-DisposableTarget']),('uia',['-Automation']),('toggle',['-CheckboxPlan',plan,'-DisposableTarget']),
                                ('startup',['-RequireOwnedStartup','-DisposableTarget','-Automation']),
                                ('startup_toggle',['-RequireOwnedStartup','-DisposableTarget','-CheckboxPlan',plan])):
                 out=Path(tmp)/mode
@@ -44,6 +46,18 @@ class AutomationReports(TestCase):
                                 '-Output',out,*extra],cwd=tmp,env=env,timeout=45,check=True)
                 self.assertTrue((out/'Experiment.exe').read_bytes().startswith(b'MZ'))
                 self.assertEqual((out/'Target.exe').read_bytes(),target.read_bytes())
+
+    def test_public_grid_never_authorizes_action(self):
+        raw=b'VHV1 480 320 96\n'+(b'f'*12+b'0'*12+b'\n')*16
+        frame=controls.decode_visual(raw)
+        self.assertEqual(frame['luma_hex'],['f'*12+'0'*12]*16)
+        self.assertFalse(frame['action_authorized']);self.assertEqual(frame['screen_visibility'],'not_proven')
+        for invalid in [raw[:-1],raw+b'\n',raw.upper(),raw.replace(b'f',b'0'),raw.replace(b'96',b'95'),
+                        raw.replace(b'320',b'1001'),raw.replace(b'480',b'0480'),raw.replace(b'480',b'1601'),
+                        raw.replace(b'VHV1',b'VHU1'),raw.replace(b'0\n',b'\n'),raw*2,None]:
+            with self.assertRaises(Denied):controls.decode_visual(invalid)
+        for decoder in [controls.decode,controls.decode_uia]:
+            with self.assertRaises(Denied):decoder(raw)
 
     def test_preorder_not_arbitrary_edges(self):
         for parents in ([-1],[-1,0,1,0],range(-1,12),[-1]+[0]*127):
