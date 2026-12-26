@@ -73,6 +73,8 @@ def main():
     cli.add_argument('--field-runner',type=Path)
     cli.add_argument('--approve-adaptation')
     cli.add_argument('--precommit',action='store_true')
+    cli.add_argument('--source-goal-file',type=Path)
+    cli.add_argument('--wait-source',type=int)
     cli.add_argument('--offer-once', action='store_true')
     cli.add_argument('--goal-file', type=Path, help='One reviewed UTF-8 public goal, no newline')
     cli.add_argument('--interactive', action='store_true')
@@ -108,18 +110,27 @@ def main():
             require((args.dedicated_console is None and consent is None) or
                     (args.dedicated_console and consent and digest(checked_path(str(args.dedicated_console)))==consent),
                     'explicit_hid_consent_required')
-            record = helper['contract'](reader,args.vm,source,args.experiment_id,label,args.field_runner,goal,consent,args.profile)
+            source_goal=None
+            require(args.source_goal_file and (args.wait_source is None or args.offer_once),'invalid_continuation')
+            if args.source_goal_file:
+                with checked_path(str(args.source_goal_file)).open('rb') as stream:
+                    prior=stream.read(2049)
+                require(len(prior)<=2048,'invalid_goal')
+                source_goal=prior.decode('utf8')
+            record = helper['contract'](reader,args.vm,source,args.experiment_id,label,args.field_runner,goal,consent,args.profile,source_goal)
             if not args.offer_once:
                 if args.precommit:
                     helper['precommit'](reader,record,args.approve_adaptation)
                 print(json.dumps(dict(**record,dispatched=False,staged=False,precommitted=args.precommit)))
                 return
-            prepared = helper['derive'](reader,record,args.approve_adaptation,args.field_runner,goal,args.profile)
+            helper['await_source'](reader,record,args.approve_adaptation,source_goal,
+                                   30 if args.wait_source is None else args.wait_source)
+            prepared = helper['derive'](reader,record,args.approve_adaptation,args.field_runner,goal,args.profile,source_goal)
             info = prepared[0]
             args.reviewed_sha256 = info['archive_sha256']
             expected = info['expected_report_sha256']
         else:
-            require(not args.precommit and args.field_runner is None and args.approve_adaptation is None and args.reviewed_sha256 and
+            require(args.source_goal_file is None and args.wait_source is None and not args.precommit and args.field_runner is None and args.approve_adaptation is None and args.reviewed_sha256 and
                     (expected or args.windows_environment or args.discover_controls),'explicit_approval_required')
         if args.windows_environment:
             expected = environment.CONTRACT
@@ -141,6 +152,9 @@ def main():
             cycle.console = runpy.run_path(str(here/'seat.py'))['Dedicated'](
                 cycle, args.dedicated_console, args.accept_auditable_hid_profile_sha256)
         if args.adapt_field is not None:
+            from vmhand.queue import paths
+            cycle.linked_stops=(paths(reader,args.vm,source)[2],)
+            cycle.check_stop()
             engine.policy.current()
             helper['stage'](reader,prepared,info['approval_sha256'],record)
         if args.offer_once:

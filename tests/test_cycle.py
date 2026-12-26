@@ -188,6 +188,22 @@ class CycleTest(TestCase):
             self.cycle.run(self.issue)
         self.assertEqual(self.calls,self.cycle.actions[:2])
 
+    def test_source_stop_reaches_destination_dispatch_guard(self):
+        source_stop=self.engine.policy.root/'source.stop'
+        self.cycle.linked_stops=(source_stop,)
+        self.engine.dispatch_guard=None
+        with self.cycle.dispatch_checks():
+            self.engine.dispatch_guard()
+            source_stop.touch()
+            with self.assertRaisesRegex(Denied,'operator_stop'):
+                self.engine.dispatch_guard()
+        self.assertIsNone(self.engine.dispatch_guard)
+        with self.assertRaisesRegex(Denied,'operator_stop'):
+            self.cycle.run(self.issue)
+        self.assertFalse(self.cycle.stop.exists())
+        self.engine.call.assert_not_called()
+        self.issue.assert_not_called()
+
     def test_stop_after_issuance_retires_unspent_ticket(self):
         def stop(*args):
             self.ticket.touch()

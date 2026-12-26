@@ -33,7 +33,8 @@ class AdaptTests(TestCase):
         e.apply=Mock(side_effect=AssertionError)
         self.profile=cfg.parent/'test.profile'
         self.profile.write_bytes(b'profile')
-        self.record=adapt['contract'](e,'lab','source001','fieldnext','Text',self.runner,'test',None,self.profile)
+        self.source_goal='discover' if self._testMethodName.startswith('test_chain') else None
+        self.record=adapt['contract'](e,'lab','source001','fieldnext','Text',self.runner,'test',None,self.profile,self.source_goal)
         adapt['precommit'](e,self.record,self.record['contract_sha256'])
         e.experiment_report.assert_not_called()
 
@@ -91,6 +92,62 @@ class AdaptTests(TestCase):
         self.e.paths('lab','source001-boot')[0].touch()
         with self.assertRaisesRegex(Denied,'workspace_conflict'):
             adapt['check_fresh'](self.e,'lab','source001')
+
+    def test_chain_verified_and_rejects_tampering(self):
+        from vmhand import queue
+        from unittest.mock import patch
+        approved=self.record['contract_sha256']
+        retired=queue.paths(self.e,'lab','source001')[4]
+        before=dict(next_step='deliver',operator_retired=True,status='verified',report=self.e.experiment_report.return_value)
+        with patch('vmhand.watch.Listener') as listener,patch('vmhand.mission.follow',return_value=before):
+            retired.touch()
+            self.assertEqual(adapt['await_source'](self.e,self.record,approved,'discover',10),'b'*64)
+            prepared=adapt['derive'](self.e,self.record,approved,self.runner,'test',self.profile,'discover')
+            adapt['stage'](self.e,prepared,prepared[0]['approval_sha256'],self.record)
+        after=dict(next_step='deliver',mode='interactive',report=dict(archive_sha256=prepared[0]['archive_sha256'],
+                   summary_sha256='d'*64,experiment=dict(report_sha256=prepared[0]['expected_report_sha256'])))
+        args=('lab','fieldnext','test','discover',approved)
+        with patch('vmhand.mission.follow',side_effect=[before,after]*3):
+            result=self.e.verify_adaptation(*args)
+            self.assertEqual(result['target_sha256'],self.record['target_sha256'])
+            path=workspace.paths(self.e.policy,self.e.policy.target('lab'),'fieldnext')[0]
+            path.with_suffix('.adapt').write_bytes(b'invalid')
+            with self.assertRaisesRegex(Denied,'adaptation_mismatch'):
+                self.e.verify_adaptation(*args)
+        self.e.apply.assert_not_called()
+
+    def test_chain_transient_read_failure_is_consumed(self):
+        from unittest.mock import patch
+        args=(self.e,self.record,self.record['contract_sha256'],'discover',10)
+        with patch.dict(adapt['await_source'].__globals__,verify_precommit=Mock(side_effect=OSError)),self.assertRaises(OSError):
+            adapt['await_source'](*args)
+        with self.assertRaisesRegex(Denied,'continuation_consumed'):
+            adapt['await_source'](*args)
+        self.e.apply.assert_not_called()
+
+    def test_chain_timeout_and_mismatch(self):
+        from unittest.mock import patch
+        approved=self.record['contract_sha256']
+        with patch('vmhand.watch.Listener') as listener:
+            with self.assertRaisesRegex(Denied,'invalid_continuation'):
+                adapt['await_source'](self.e,self.record,approved,'other',10)
+            listener.assert_not_called()
+            listener.return_value.notified.return_value=False
+            with self.assertRaisesRegex(Denied,'source_timeout'):
+                adapt['await_source'](self.e,self.record,approved,'discover',10)
+            with self.assertRaisesRegex(Denied,'continuation_consumed'):
+                adapt['await_source'](self.e,self.record,approved,'discover',10)
+            listener.assert_called_once()
+        self.e.apply.assert_not_called()
+
+    def test_chain_stop_before_retirement(self):
+        from vmhand import queue
+        from unittest.mock import patch
+        queue.paths(self.e,'lab','source001')[2].touch()
+        with patch('vmhand.watch.Listener') as watch,self.assertRaisesRegex(Denied,'continuation_stopped'):
+            adapt['await_source'](self.e,self.record,self.record['contract_sha256'],'discover',30)
+        watch.return_value.notified.assert_not_called()
+        self.e.apply.assert_not_called()
 
     def test_ambiguous_or_changed(self):
         approval=self.prepare()[0]['approval_sha256']

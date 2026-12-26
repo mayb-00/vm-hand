@@ -21,7 +21,7 @@ def bounded(path):
     return data
 
 
-def contract(engine, vm, source, key, label, runner, goal, console_digest, profile):
+def contract(engine, vm, source, key, label, runner, goal, console_digest, profile, source_goal=None):
     from vmhand.policy import digest
     policy = engine.policy
     policy.current()
@@ -40,6 +40,8 @@ def contract(engine, vm, source, key, label, runner, goal, console_digest, profi
                   source_archive=source_digest,target_sha256=controls.target_digest(original),
                   runner_sha256=sha(bounded(runner)),console_digest=console_digest,
                   selection='one-empty-labeled-edit',execution='interactive',max_actions=1)
+    if source_goal is not None:
+        record['source_goal_sha256'] = mission.fingerprint(source_goal)
     return dict(record,contract_sha256=sha(json.dumps(record,sort_keys=True,separators=(',',':')).encode()))
 
 
@@ -54,7 +56,7 @@ def check_fresh(engine,alias,key):
     for suffix in {s for _,s in INTERACTIVE+STEPS}|{'-seat','-logon','-signin'}:
         path = engine.paths(alias,key+suffix)[0]
         blocked.extend((path,path.with_suffix('.display'),path.with_suffix('.recovery')))
-    require(not any(os.path.lexists(p) for p in blocked), 'workspace_conflict')
+    require(not any(os.path.lexists(p) or os.path.lexists(str(p)+'.part') for p in blocked), 'workspace_conflict')
 
 
 def seal(record):
@@ -89,14 +91,58 @@ def verify_precommit(engine,record):
         require(item.is_file() and bounded(item)==seal(record),'precommit_required')
 
 
-def derive(engine, record, approved, runner, goal, profile):
+def confirm_source(engine,record,source_goal):
+    vm,source=record['vm'],record['source']
+    require(record.get('source_goal_sha256')==mission.fingerprint(source_goal),'goal_mismatch')
+    require(not os.path.lexists(queue.paths(engine,vm,source)[2]),'continuation_stopped')
+    state=mission.follow(engine,vm,source,source_goal)
+    require(state.get('next_step')=='deliver' and state['operator_retired'] and state['status']=='verified' and
+            state['report']['experiment'].get('contract')==controls.CONTRACT and
+            state['report']['archive_sha256']==record['source_archive'],'source_not_verified')
+    return state['report']['summary_sha256']
+
+
+def await_source(engine,record,approved,source_goal,seconds):
+    from vmhand.watch import Listener
+    import time
+    require(type(seconds) is int and 1<=seconds<=900 and record['contract_sha256']==approved and
+            record.get('source_goal_sha256')==mission.fingerprint(source_goal),'invalid_continuation')
+    vm,key,source=record['vm'],record['experiment_id'],record['source']
+    _,_,stop,_,retired,_=queue.paths(engine,vm,source)
+    paths=queue.paths(engine,vm,key)
+    claimed=permit_path(engine,record).with_suffix('.continuation')
+    require(not os.path.lexists(claimed),'continuation_consumed')
+    with claimed.open('xb') as f:
+        f.write((approved+'\n').encode('ascii'))
+        f.flush()
+        os.fsync(f.fileno())
+    verify_precommit(engine,record)
+    deadline=time.monotonic()+seconds
+    watch=Listener(retired.parent)
+    try:
+        while True:
+            engine.policy.current()
+            require(not os.path.lexists(stop) and not any(os.path.lexists(p) for p in paths[:-1]),'continuation_stopped')
+            remaining=int((deadline-time.monotonic())*1000)
+            require(remaining>0,'source_timeout')
+            if retired.is_file():
+                verify_precommit(engine,record)
+                return confirm_source(engine,record,source_goal)
+            require(watch.notified(remaining),'source_timeout')
+    finally:
+        watch.close(watch.handle)
+
+
+def derive(engine, record, approved, runner, goal, profile, source_goal=None):
     fresh = contract(engine,record['vm'],record['source'],record['experiment_id'],record['label'],
-                     runner,goal,record['console_digest'],profile)
+                     runner,goal,record['console_digest'],profile,source_goal)
     require(fresh==record and fresh['contract_sha256']==approved,'approval_mismatch')
     verify_precommit(engine,record)
     prepared = prepare(engine,record['vm'],record['source'],record['experiment_id'],record['label'],
                        runner,goal,record['console_digest'])
     info=prepared[0]
+    if source_goal is not None:
+        require(confirm_source(engine,record,source_goal)==info['discovery_summary'],'ledger_changed')
     require(all(info[k]==v for k,v in record.items() if k in info and k!='schema') and
             engine.experiment_report(record['vm'],record['source'])['archive_sha256']==record['source_archive'],
             'approval_mismatch')
@@ -151,6 +197,10 @@ def stage(engine, prepared, approval, record):
     paths = workspace.paths(policy,target,key)
     reservation = paths[0].with_suffix('.adapt')
     verify_precommit(engine,record)
+    require(all(info[k]==v for k,v in record.items() if k in info and k!='schema') and
+            engine.experiment_report(alias,info['source'])['archive_sha256']==record['source_archive'],
+            'approval_mismatch')
+    require(not os.path.lexists(queue.paths(engine,alias,record['source'])[2]),'continuation_stopped')
     check_fresh(engine,alias,key)
     require(not any(os.path.lexists(p) for p in (reservation,*paths)), 'workspace_conflict')
     require(engine.experiment_report(alias,info['source'])['summary_sha256']==info['discovery_summary'], 'ledger_changed')

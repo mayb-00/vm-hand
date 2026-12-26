@@ -32,7 +32,8 @@ def wait_for_request(start, stop, deadline):
     require(handle and handle != ctypes.c_void_p(-1).value, 'watch_failed')
     try:
         while True:
-            require(not os.path.lexists(stop), 'operator_stop')
+            stops = stop if isinstance(stop,tuple) else (stop,)
+            require(not any(os.path.lexists(p) for p in stops), 'operator_stop')
             remaining = int((deadline-time.monotonic())*1000)
             require(remaining > 0, 'offer_expired')
             if os.path.lexists(start):
@@ -66,12 +67,13 @@ class Cycle:
         self.actions = [action for action, _ in steps]
         self.record = engine.paths(vm, key)[0].with_suffix('.cycle')
         self.stop = self.record.with_suffix('.stop')
+        self.linked_stops = ()
         self.log = self.target.vmx.with_name('vmware.log')
 
     def guard(self, power):
         e, vm = self.engine, self.vm
         e.policy.current()
-        require(not os.path.lexists(self.stop), 'operator_stop')
+        self.check_stop()
         status = e.inspect(vm)
         require(not status['held'] and status['power'] == power, 'review_state')
         require(status['host_available_mib'] >= (self.target.min_free_mib if power == 'off' else 3072), 'low_memory')
@@ -139,7 +141,7 @@ class Cycle:
         return report
 
     def check_stop(self):
-        require(not os.path.lexists(self.stop), 'operator_stop')
+        require(not any(os.path.lexists(p) for p in (self.stop,*self.linked_stops)), 'operator_stop')
 
     @contextmanager
     def dispatch_checks(self):
@@ -170,9 +172,10 @@ class Cycle:
             from vmhand import mission
             mode='dedicated' if self.console is not None else 'interactive' if self.interactive else 'batch'
             raw=mission.offer(self.target,self.key,secrets.token_hex(16),expires,goal_sha,approved,mode,self.expected)
+        self.check_stop()
         queue.write(invitation, raw)
         try:
-            wait_for_request(start, stop, deadline)
+            wait_for_request(start, (stop,*self.linked_stops) if self.linked_stops else stop, deadline)
             self.check_stop()
             require(time.monotonic() < deadline and expires-120 <= time.time() < expires, 'offer_expired')
             require(queue.read(start) == raw and queue.read(invitation) == raw and not os.path.lexists(retired),
@@ -200,6 +203,7 @@ class Cycle:
                 if self.experiment and action in ('workspace_clear', 'desktop_shutdown'):
                     self.verify_output()
                 if action in BROKER_ACTIONS:
+                    self.check_stop()
                     issue(e, vm, action, key)
                     ticket = self.target.broker.vault / ('permit-' + key)
                 try:
@@ -224,6 +228,7 @@ class Cycle:
                 if not index:
                     self.wait_ready(previous, started)
                     if self.console is not None:
+                        self.check_stop()
                         self.console(issue)
                 if action == 'tools_session':
                     if self.interactive:
@@ -256,6 +261,7 @@ class Cycle:
                                  environment=environment.verified(e,vm,self.key,report))
                 elif self.expected==controls.CONTRACT:
                     audit.update(contract=controls.CONTRACT,controls=controls.verified(e,vm,self.key,report))
+            self.check_stop()
             append(stream, dict(stage='complete'))
             return audit
 
