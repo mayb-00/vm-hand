@@ -124,11 +124,23 @@ def _collect(engine,plan,approvals):
                 dispatched=False,retry_authorized=False),order
 
 
-def result(engine,vm,research_id,goal,tasks,approvals):
+def result(engine,vm,research_id,goal,tasks,approvals,*,through=None):
     proposal=plan(engine,vm,research_id,goal,tasks)
+    total=len(proposal['routes'])
+    if through is not None:
+        require(type(through) is int and 1<=through<total,'invalid_prefix')
+        require(proposal['routes'][through]['kind']!='restore_check','invalid_restore_link')
+        # Never re-plan the shorter list: each purpose must retain the full manifest hash.
+        proposal=dict(proposal,tasks=proposal['tasks'][:through],routes=proposal['routes'][:through])
     bindings=parse(approvals)
     answer,order=_collect(engine,proposal,bindings)
     canonical=adaptation.canonical(answer)
     again,second=_collect(engine,proposal,bindings)
     require(adaptation.canonical(again)==canonical and order==second,'ledger_changed')
+    if through is not None:
+        answer.update(schema='vmhand-checkpoint-1',scope='ordered_prefix_only',through=through,total=total,
+                      status='partial' if answer['review_required'] else 'prefix_verified',
+                      review_required=True,suffix='not_assessed',next_step='inspect_original_receipts',
+                      execution_authorized=False)
+        return dict(**answer,checkpoint_sha256=adaptation.sha(adaptation.canonical(answer)))
     return dict(**answer,dossier_sha256=adaptation.sha(canonical))

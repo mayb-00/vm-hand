@@ -60,6 +60,23 @@ class Dossier(TestCase):
             self.report['output_sha256']='f'*64
             with self.assertRaisesRegex(Denied,'report_mismatch'):verify()
 
+    def test_checkpoint_is_not_a_complete_or_replanned_dossier(self):
+        self.cycles('research01-01')
+        def read(tasks=self.tasks,n=1,approvals='{}'):
+            return self.e.research_report(*self.root,tasks,approvals,through=n)
+        with patch('vmhand.handoff.deliver',return_value=self.report),patch('vmhand.study.result') as later:
+            out=read();self.assertEqual(out['status'],'prefix_verified')
+            self.assertEqual(out['manifest_sha256'],self.e.plan_research(*self.root,self.tasks)['manifest_sha256'])
+            self.assertEqual((out['through'],out['total'],out['suffix']),(1,2,'not_assessed'))
+            self.assertTrue(out['review_required']);self.assertNotIn('dossier_sha256',out)
+            self.assertFalse(out['dispatched'] or out['execution_authorized'] or out['retry_authorized'])
+            self.assertEqual(out.pop('checkpoint_sha256'),adaptation.sha(adaptation.canonical(out)))
+            for n in (True,0,-1,2,3,1.0,'1'):
+                with self.assertRaisesRegex(Denied,'invalid_prefix'):read(n=n)
+            with self.assertRaisesRegex(Denied,'invalid_approval_set'):read(approvals=self.approvals)
+            with self.assertRaisesRegex(Denied,'goal_mismatch'):read(json.dumps([self.app,dict(self.ui,label='Other::Preview')]))
+            later.assert_not_called()
+
     def test_order_and_drifts(self):
         self.cycles('research01-01','research01-02-view','research01-02-test')
         def verify():return self.e.research_report(*self.root,self.tasks,self.approvals)
@@ -101,6 +118,8 @@ class Dossier(TestCase):
     def test_recovery_requires_challenge_and_exact_probe(self):
         form=dict(kind='form',intent='Use form',target_sha256='c'*64,archive_sha256='a'*64,marker_sha256='d'*64)
         tasks=json.dumps([form,dict(kind='restore_check',intent='Check restoration')])
+        with self.assertRaisesRegex(Denied,'invalid_restore_link'):
+            self.e.research_report(*self.root,tasks,'{}',through=1)
         self.cycles('research01-01','research01-02',tasks=tasks)
         prior=dict(self.report,form=dict(target_sha256='c'*64),recovery=dict(challenge='a'*64),
                    post_restore=dict(probe_id='research01-02',probe_summary='b'*64,watched_folder='absent'))

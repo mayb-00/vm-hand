@@ -97,9 +97,11 @@ def server(engine):
         return await to_thread(engine.call,'plan_research',vm=vm,research_id=research_id,goal=goal,tasks=tasks)
 
     @app.tool(annotations=read)
-    async def research_report(vm: str, research_id: str, goal: str, tasks: str, approvals: str) -> dict[str, Any]:
+    async def research_report(vm: str, research_id: str, goal: str, tasks: str, approvals: str,
+                              through: StrictInt | None = None) -> dict[str, Any]:
         """Recheck ordered evidence. Approvals is JSON mapping each study key to its exact approval digest."""
-        return await to_thread(engine.call,'research_report',vm=vm,research_id=research_id,goal=goal,tasks=tasks,approvals=approvals)
+        return await to_thread(engine.call,'research_report',vm=vm,research_id=research_id,goal=goal,tasks=tasks,
+                               approvals=approvals,through=through)
 
     @app.tool(annotations=read)
     async def plan_study(vm: str, study_id: str, goal: str, operation: str, label: str, target_sha256: str) -> dict[str, Any]:

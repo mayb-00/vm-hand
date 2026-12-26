@@ -38,6 +38,8 @@ def main():
         if name == 'deliver_goal':
             cmd.add_argument('--probe-id')
             cmd.add_argument('--expected-marker')
+        if name == 'research_report':
+            cmd.add_argument('--through',type=int)
         if name == 'ui_map':
             cmd.add_argument('--role')
             cmd.add_argument('--ancestor-index',type=int)

@@ -172,9 +172,9 @@ class Engine:
         from .dossier import plan
         return plan(self,vm,research_id,goal,tasks)
 
-    def research_report(self,vm,research_id,goal,tasks,approvals):
+    def research_report(self,vm,research_id,goal,tasks,approvals,*,through=None):
         from .dossier import result
-        return result(self,vm,research_id,goal,tasks,approvals)
+        return result(self,vm,research_id,goal,tasks,approvals,through=through)
 
     def plan_study(self,vm,study_id,goal,operation,label,target_sha256):
         from .study import plan
