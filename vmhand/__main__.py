@@ -38,6 +38,10 @@ def main():
         if name == 'deliver_goal':
             cmd.add_argument('--probe-id')
             cmd.add_argument('--expected-marker')
+        if name == 'ui_map':
+            cmd.add_argument('--role')
+            cmd.add_argument('--ancestor-index',type=int)
+            cmd.add_argument('--projection-sha256')
         if name == 'memory_margin':
             cmd.add_argument('--controller-mib', type=int, default=0)
             cmd.add_argument('--seconds', type=int, default=0)

@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
+from pydantic import StrictInt
 
 Action = Literal['start', 'desktop_open', 'desktop_start', 'desktop_resume', 'resume', 'shutdown', 'desktop_shutdown', 'suspend', 'checkpoint', 'cancel_sysprep', 'file_trial', 'file_sample', 'tools_trial', 'tools_window', 'tools_transfer', 'tools_form', 'tools_inventory', 'tools_session', 'tools_batch_form', 'workspace_push', 'workspace_pull', 'workspace_clear', 'workspace_run', 'workspace_batch', 'link_up', 'link_down']
 Goal = Literal['running', 'off', 'suspended']
@@ -114,9 +115,11 @@ def server(engine):
                                label=label,target_sha256=target_sha256,approval_sha256=approval_sha256)
 
     @app.tool(annotations=read)
-    async def ui_map(vm: str, experiment_id: str, target_sha256: str) -> dict[str, Any]:
-        """Compact verified Win32 or UIA tree with readable roles. Historical indices, not live handles or consent."""
-        return await to_thread(engine.call,'ui_map',vm=vm,experiment_id=experiment_id,target_sha256=target_sha256)
+    async def ui_map(vm: str, experiment_id: str, target_sha256: str, role: str | None = None,
+                     ancestor_index: StrictInt | None = None, projection_sha256: str | None = None) -> dict[str, Any]:
+        """Recorded Win32 or UIA tree. Optional exact role; strict descendants require the original projection hash. Structural matches only, not consent."""
+        return await to_thread(engine.call,'ui_map',vm=vm,experiment_id=experiment_id,target_sha256=target_sha256,
+                               role=role,ancestor_index=ancestor_index,projection_sha256=projection_sha256)
 
     @app.tool(annotations=read)
     async def probe_options(vm: str, experiment_id: str, target_sha256: str) -> dict[str, Any]:

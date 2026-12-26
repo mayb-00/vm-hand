@@ -178,7 +178,25 @@ _UIA_ROLES = ('button calendar checkbox combo edit link image listitem list menu
               'table titlebar separator semanticzoom appbar').split()
 
 
-def ui_map(engine,vm,experiment_id,target_sha256):
+def _map_candidates(rows,contract,role,ancestor_index):
+    roles=_UIA_ROLES if contract==AUTOMATION else ROLES
+    require(role is None or (type(role) is str and role in roles),'invalid_ui_role')
+    parents={row[0]:row[1] for row in rows}
+    require(ancestor_index is None or (type(ancestor_index) is int and ancestor_index in parents),
+            'invalid_ui_ancestor')
+    # Preorder: only nodes already within the subtree can admit their children.
+    subtree=set()
+    matches=[]
+    for index,parent,kind,enabled,mask in rows:
+        if ancestor_index is not None and parent!=ancestor_index and parent not in subtree:continue
+        subtree.add(index)
+        if role is None or role==kind:matches.append(index)
+    state='absent' if not matches else 'unique' if len(matches)==1 else 'ambiguous'
+    return dict(role=role,ancestor_index=ancestor_index,candidate_indices=matches,
+                structural_count=len(matches),structural_state=state)
+
+
+def ui_map(engine,vm,experiment_id,target_sha256,*,role=None,ancestor_index=None,projection_sha256=None):
     """Compact historical view. An index has meaning only within this exact projection."""
     import json
     proof=engine.experiment_report(vm,experiment_id)
@@ -200,7 +218,12 @@ def ui_map(engine,vm,experiment_id,target_sha256):
             rows.append([node['index'],node['parent'],node['role'],node['enabled'],int(node['duplicate'])])
     require(1<=len(rows)<=128 and json.dumps(engine.experiment_report(vm,experiment_id),sort_keys=True,
             allow_nan=False)==original,'ledger_changed')
-    return dict(schema='ui-map-v1',vm=vm,experiment_id=experiment_id,contract=contract,
+    extra={}
+    if projection_sha256 is not None or ancestor_index is not None:
+        require(type(projection_sha256) is str and projection_sha256==status['report_sha256'],'projection_mismatch')
+    if role is not None or ancestor_index is not None:
+        extra['query']=_map_candidates(rows,contract,role,ancestor_index)
+    return dict(schema='ui-map-v1',vm=vm,experiment_id=experiment_id,contract=contract,**extra,
                 target_sha256=target_sha256,projection_sha256=status['report_sha256'],
                 columns=['index','parent','role','enabled','mask'],bits_low_first=flags,
                 root_parent=-1 if contract==AUTOMATION else 0,rows=rows,scope='recorded_projection_only',

@@ -167,6 +167,8 @@ python -I operator/form.py <目标绝对路径> <SHA256> <新目录绝对路径>
 
 `ui_map(vm, experiment_id, target_sha256)` 从已核验的交互发现实验读取一份 Win32 或 UIA 地图，目标 SHA256 由调用者独立提供。行是 `[索引, 父索引, 角色, 启用, 位掩码]`。UIA 从 0 开始，根的父索引是 -1；位值 1、2、4、8 分别表示 Invoke、Value、Toggle、Selection。Win32 从 1 开始，根窗口用 0 表示；位值 1 只标记同级 ID 重复。例如 `[9,7,"checkbox",true,4]` 表示第 7 号容器下的一个复选框提供 Toggle，不表示已经选中或允许切换。标签、编辑内容、窗口句柄不公开。索引只属于该目标、该实验和该投影摘要，不跨快照复用。需要结构候选时查询 `probe_options`。
 
+可选 `role` 精确检索角色，例如 `checkbox`。再传 `ancestor_index` 和上次返回的 `projection_sha256` 可限定严格后代，不含祖先自身。CLI 对应 `--role`、`--ancestor-index` 和 `--projection-sha256`。查询保留原图，`query.candidate_indices` 返回全部匹配，包括禁用控件；`structural_state=unique` 只说明在记录范围内有一个结构候选。不能据此猜测同名控件、取首项或跳过运行时复核。这里借鉴 [Playwright 的定位器严格性](https://playwright.dev/docs/locators) 而非调用 DOM；[Microsoft UIA 的标识符范围](https://learn.microsoft.com/dotnet/framework/ui-automation/use-the-automationid-property) 与 HWND 不等价。
+
 设计参考 [Windows-MCP 的遍历预算](https://github.com/CursorTouch/Windows-MCP/blob/1a45a3e1d4115035bdca147556c734632aecb84f/src/windows_mcp/tree/budget.py) 和 [UFO 的系统接口与界面混合路线](https://github.com/microsoft/UFO/tree/eae3c0a8d168c47cb10df0652e293e092eda1078)，没有引入其运行器。UIA 两次发现共享 5 秒协作期限，操作复查共享 12 秒，仍保留独立外层守卫。超过 128 节点或期限即拒绝，不用截断前缀判定唯一。检查点不能取消正在阻塞的提供者调用；密码子树、未实例化控件等仍可能不可见，不能推断整窗完整。
 
 ### 公开自绘客户区（只观察）

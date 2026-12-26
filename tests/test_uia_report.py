@@ -106,6 +106,15 @@ class AutomationReports(TestCase):
         self.assertEqual(mapped['rows'][2],[2,1,'checkbox',True,4]);self.assertEqual(mapped['root_parent'],-1)
         self.assertFalse(mapped['live'] or mapped['action_authorized'] or mapped['dispatched'])
         self.assertEqual(len(controls._UIA_ROLES),41)
+        def find(**kw):return controls.ui_map(e,'lab','survey01',target,**kw)['query']
+        self.assertEqual(find(role='checkbox')['candidate_indices'],[2,4])
+        self.assertEqual(find(ancestor_index=0,projection_sha256='a'*64)['candidate_indices'],[1,2,3,4])
+        nested=find(ancestor_index=3,projection_sha256='a'*64,role='checkbox')
+        self.assertEqual((nested['structural_state'],nested['candidate_indices']),('unique',[4]))
+        for pin in (None,'b'*64):
+            with self.assertRaisesRegex(Denied,'projection_mismatch'):find(ancestor_index=1,projection_sha256=pin)
+        for role in ('Button','*','checkbox ',False,['checkbox']):
+            with self.assertRaisesRegex(Denied,'invalid_ui_role'):find(role=role)
         with self.assertRaisesRegex(Denied,'target_mismatch'):controls.ui_map(e,'lab','survey01','0'*64)
         e.experiment_report.side_effect=[proof,dict(proof,review_required=0)]
         with self.assertRaisesRegex(Denied,'ledger_changed'):controls.ui_map(e,'lab','survey01',target)

@@ -184,9 +184,10 @@ class Engine:
         from .study import result
         return result(self,vm,study_id,goal,operation,label,target_sha256,approval_sha256)
 
-    def ui_map(self, vm, experiment_id, target_sha256):
+    def ui_map(self, vm, experiment_id, target_sha256, *, role=None, ancestor_index=None, projection_sha256=None):
         from .controls import ui_map
-        return ui_map(self,vm,experiment_id,target_sha256)
+        return ui_map(self,vm,experiment_id,target_sha256,role=role,ancestor_index=ancestor_index,
+                      projection_sha256=projection_sha256)
 
     def probe_options(self, vm, experiment_id, target_sha256):
         from .controls import probe_options

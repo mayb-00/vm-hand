@@ -37,6 +37,12 @@ class DiscoveryTests(unittest.TestCase):
         view=ui_map(e,'lab','survey01',target)
         self.assertEqual(view['rows'],[[1,0,'group',True,0],[2,1,'button',True,1],[3,1,'button',False,1]])
         self.assertEqual(view['bits_low_first'],['duplicate_id'])
+        self.assertNotIn('query',view)
+        def lookup(index):return ui_map(e,'lab','survey01',target,role='button',ancestor_index=index,projection_sha256='c'*64)['query']
+        self.assertEqual(lookup(1)['candidate_indices'],[2,3]);self.assertEqual(lookup(1)['structural_state'],'ambiguous')
+        self.assertEqual(lookup(2)['structural_state'],'absent')
+        for invalid in (0,-1,True,1.0,'1',4):
+            with self.assertRaisesRegex(Denied,'invalid_ui_ancestor'):lookup(invalid)
         rows[:]=decode(b'VHC1\n1 0 4 label 1 0\n2 0 5 edit 1 0\n')
         def options():return probe_options(e,'lab','survey01',target)
         self.assertEqual(options()['scope'],'automatic_derivation_only')
