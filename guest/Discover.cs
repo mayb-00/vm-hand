@@ -60,16 +60,19 @@ internal static class Discover {
 #if SURFACE_CHECKBOX || REQUIRE_OWNED_STARTUP || SURFACE_VISUAL
             DisposableScope.Enter();
 #endif
+            string tree;
             using (var window=new NativeSurface("Target.exe",approved)) {
                 window.DiscoverWindow(9000);
-                string tree;
+#if SURFACE_VISUAL
+                bool rejected=false,closeFailed=false;
+#endif
                 try {
 #if SURFACE_CHECKBOX
                     window.VerifyCheckbox(match.Groups[2].Value,index,label,groupName);
                     tree=groupName==null ? "checkbox-off-on-off\n" : "group-checkbox-off-on-off\n";
 #elif SURFACE_VISUAL
                     try { tree=window.PublicGrid(); }
-                    catch { tree="VHD1 "+window.RenderBoundary+"\n"; }
+                    catch { rejected=true;tree="VHD1 "+window.RenderBoundary+"\n"; }
                     // Publication still requires a guarded close and confirmed zero exit.
 #elif SURFACE_UIA
                     tree="VHU1\n"+window.DescribeAutomation(); // Stable samples twice on one MTA.
@@ -78,13 +81,23 @@ internal static class Discover {
                     if (tree.Length==0 || tree!=window.DescribeControls()) return 4;
                     tree="VHC1\n"+tree;
 #endif
-                } finally { window.CloseAndVerify(); }
-                using (var output=new FileStream("report.bin",FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
-                    byte[] bytes=Encoding.ASCII.GetBytes(tree);
-                    output.Write(bytes,0,bytes.Length);
+                } finally {
+#if SURFACE_VISUAL
+                    try { window.CloseAndVerify(); } catch { closeFailed=true; }
+#else
+                    window.CloseAndVerify();
+#endif
                 }
-                return 0;
+#if SURFACE_VISUAL
+                // Local diagnostics only. Project accepts neither nonzero code nor partial evidence.
+                if(closeFailed) return rejected ? 12 : 11;
+#endif
             }
+            using (var output=new FileStream("report.bin",FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                byte[] bytes=Encoding.ASCII.GetBytes(tree);
+                output.Write(bytes,0,bytes.Length);
+            }
+            return 0;
         } catch { return 7; }
     }
 }
