@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-from vmhand.installation import ROUNDTRIP, EXPECTED, decode_roundtrip, installation_result
+from vmhand.installation import ROUNDTRIP, EXPECTED, EXTENDED, EXTENDED_EXPECTED, decode_roundtrip, installation_result
 from vmhand.policy import Denied
 
 
@@ -28,6 +28,22 @@ class MsiTests(unittest.TestCase):
             with self.subTest(raw=raw),self.assertRaises(Denied):
                 decode_roundtrip(raw)
 
+    def test_launch_extension_and_nonzero_or_unavailable_evidence(self):
+        self.assertEqual(EXTENDED_EXPECTED,'0e73507c86bd0439adeedb16e7ed8a6c9abff8597f021aff30c92c755c11371e')
+        self.assertEqual(decode_roundtrip(EXTENDED)['outcome'],'matched')
+        self.assertEqual(decode_roundtrip(b'VHM2 review 5 0 0\n')['outcome'],'review')
+        def wire(*values):
+            data=EXTENDED.split()
+            for index,value in values:data[19+index]=str(value).encode()
+            return b' '.join(data)+b'\n'
+        changed=decode_roundtrip(wire((2,1),(11,1),(4,1),(13,1)))
+        self.assertEqual(changed['outcome'],'unexpected_changes')
+        self.assertEqual(changed['launch_changes']['baseline_to_installed']['accessible_root_tasks']['enabled'],1)
+        self.assertEqual(changed['launch_changes']['installed_to_removed']['user_startup']['removed'],1)
+        for bad in (wire((0,1)),wire((2,16385)),wire((0,1),(2,16384),(9,1)),
+                    EXTENDED.replace(b'VHM2',b'VHM1'),ROUNDTRIP.replace(b'VHM1',b'VHM2')):
+            with self.assertRaises(Denied):decode_roundtrip(bad)
+
     def test_mismatch_can_be_reviewed_but_never_retried(self):
         root=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         e=Mock();e.policy.state=root;e.policy.target.return_value.name='lab'
@@ -48,6 +64,10 @@ class MsiTests(unittest.TestCase):
         cycle.write_text(json.dumps(header)+'\n')
         with self.assertRaisesRegex(Denied,'msi_contract_required'):
             installation_result(e,'lab','example01')
+        header['expected_report']=EXTENDED_EXPECTED
+        cycle.write_text(json.dumps(header)+'\n')
+        with self.assertRaisesRegex(Denied,'msi_contract_required'):
+            installation_result(e,'lab','example01')
         header['expected_report']=EXPECTED
         cycle.write_text(json.dumps(header)+'\n')
         response=installation_result(e,'lab','example01')
@@ -65,6 +85,8 @@ class MsiTests(unittest.TestCase):
         guest=Path(__file__).resolve().parents[1]/'guest'
         subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
                         guest/'msi.ps1','-Output',root/'out'],check=True,timeout=20)
+        subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
+                        guest/'msi.ps1','-Output',root/'extended','-LaunchChanges'],check=True,timeout=20)
         source=root/'ParserTest.cs'
         source.write_text('''using System;
 using System.IO;

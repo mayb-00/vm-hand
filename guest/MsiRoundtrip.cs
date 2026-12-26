@@ -71,6 +71,11 @@ internal static class MsiRoundtrip {
         var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),args+" /qn /norestart") { UseShellExecute=false,WorkingDirectory=Environment.SystemDirectory };
         using(var process=Process.Start(info)) { Check(process!=null && process.WaitForExit(17000));return process.ExitCode; }
     }
+#if EXTENDED_LAUNCH
+    const string Header="VHM2";
+#else
+    const string Header="VHM1";
+#endif
     static int Main() {
         int phase=0,install=-1,remove=-1;string result;
         try {
@@ -87,13 +92,35 @@ internal static class MsiRoundtrip {
             using(var pin=File.OpenRead(path)) {
                 Check(pin.Length>0 && pin.Length<=16*1024*1024 && Hash(pin)==f[0]);
                 phase=1;Observe(f,user,folder,false);var before=ChangeCounts.Capture();Observe(f,user,folder,false);
+#if EXTENDED_LAUNCH
+                var entry=LaunchCounts.Capture();Check(entry!=null);Observe(f,user,folder,false);
+#endif
                 phase=2;install=Execute("/i \""+path+"\"");Check(install==0);
-                phase=3;Observe(f,user,folder,true);var during=ChangeCounts.Capture();Observe(f,user,folder,true);
+                phase=3;Observe(f,user,folder,true);
+                ChangeCounts during=null;
+#if EXTENDED_LAUNCH
+                LaunchCounts installed=null;
+#endif
+                try {
+                    during=ChangeCounts.Capture();
+#if EXTENDED_LAUNCH
+                    installed=LaunchCounts.Capture();
+#endif
+                } catch(Exception) { during=null; }
+                // A telemetry failure must not suppress approved removal of a still verified product.
+                Observe(f,user,folder,true);
                 phase=4;remove=Execute("/x "+f[1]);Check(remove==0);
                 phase=5;Observe(f,user,folder,false);var after=ChangeCounts.Capture();Observe(f,user,folder,false);
-                result="VHM1 0 0 "+before.Delta(during)+" "+before.Delta(after)+"\n";
+                Check(during!=null);
+                result=Header+" 0 0 "+before.Delta(during)+" "+before.Delta(after);
+#if EXTENDED_LAUNCH
+                Check(installed!=null);
+                var removed=LaunchCounts.Capture();Check(removed!=null);Observe(f,user,folder,false);
+                result+=" "+entry.Delta(installed)+" "+installed.Delta(removed)+" "+entry.Delta(removed);
+#endif
+                result+="\n";
             }
-        } catch { result=String.Format(CultureInfo.InvariantCulture,"VHM1 review {0} {1} {2}\n",phase,install,remove); }
+        } catch { result=String.Format(CultureInfo.InvariantCulture,Header+" review {0} {1} {2}\n",phase,install,remove); }
         using(var file=new FileStream("report.bin",FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
             var bytes=Encoding.ASCII.GetBytes(result);file.Write(bytes,0,bytes.Length);file.Flush(true);
         }

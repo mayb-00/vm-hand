@@ -18,14 +18,17 @@ from .policy import checked_path, require
 
 ROUNDTRIP = b'VHM1 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0\n'
 EXPECTED = hashlib.sha256(ROUNDTRIP).hexdigest()
+EXTENDED = b'VHM2'+ROUNDTRIP[4:-1]+b' 0'*24+b'\n'
+EXTENDED_EXPECTED = hashlib.sha256(EXTENDED).hexdigest()
 _GROUPS = ('services_and_drivers','uninstall','run','run_once')
 _PHASES = ('preflight','baseline','install','installed_evidence','remove','removed_evidence')
 
 
 def decode_roundtrip(raw):
     """Only the complete positive form conveys observed product state."""
-    require(type(raw) is bytes and len(raw)<=160, 'invalid_msi_result')
-    fault = re.fullmatch(rb'VHM1 review ([0-5]) (-1|0|[1-9][0-9]{0,9}) (-1|0|[1-9][0-9]{0,9})\n',raw)
+    require(type(raw) is bytes and len(raw)<=256, 'invalid_msi_result')
+    extended=raw.startswith(b'VHM2 ')
+    fault = re.fullmatch(rb'VHM[12] review ([0-5]) (-1|0|[1-9][0-9]{0,9}) (-1|0|[1-9][0-9]{0,9})\n',raw)
     if fault:
         phase,install,remove=map(int,fault.groups())
         require(max(install,remove)<=2147483647 and
@@ -33,7 +36,8 @@ def decode_roundtrip(raw):
                 (remove==-1 if phase<4 else remove!=0 if phase==4 else remove==0),'invalid_msi_result')
         return dict(outcome='review',phase=_PHASES[phase],install_exit=None if install<0 else install,
                     remove_exit=None if remove<0 else remove,product_state='unconfirmed')
-    require(re.fullmatch(rb'VHM1 0 0(?: (?:0|[1-9][0-9]{0,4})){16}\n',raw),'invalid_msi_result')
+    count=40 if extended else 16
+    require(re.fullmatch(rb'VHM[12] 0 0(?: (?:0|[1-9][0-9]{0,4})){%d}\n'%count,raw),'invalid_msi_result')
     values=list(map(int,raw.split()[3:]))
     def delta(start):
         result={}
@@ -42,17 +46,30 @@ def decode_roundtrip(raw):
             require(max(a,b)<=(16384 if i==0 else 65536),'invalid_msi_result')
             result[name]=dict(added=a,removed=b)
         return result
-    return dict(outcome='matched' if raw==ROUNDTRIP else 'unexpected_changes',install_exit=0,remove_exit=0,
-                product_state='observed_absent_present_absent',during=delta(0),after=delta(8))
+    result=dict(outcome='matched' if raw in (ROUNDTRIP,EXTENDED) else 'unexpected_changes',
+                install_exit=0,remove_exit=0,product_state='observed_absent_present_absent',during=delta(0),after=delta(8))
+    if extended:
+        require(max(values[16:])<=16384,'invalid_msi_result')
+        changes={}
+        for phase,start in zip(('baseline_to_installed','installed_to_removed','baseline_to_removed'),(16,24,32)):
+            added,removed,on,off,ua,ur,ca,cr=values[start:start+8]
+            require(max(added,removed)+on+off<=16384,'invalid_msi_result')
+            changes[phase]=dict(accessible_root_tasks=dict(added=added,removed=removed,enabled=on,disabled=off),
+                                user_startup=dict(added=ua,removed=ur),common_startup=dict(added=ca,removed=cr))
+        for offset in (16,20,22):
+            net=[values[i]-values[i+1] for i in (offset,offset+8,offset+16)]
+            require(net[0]+net[1]==net[2],'invalid_msi_result')
+        result['launch_changes']=changes
+    return result
 
 
-def package_digest(engine,vm,key):
+def package_digest(engine,vm,key,expected=EXPECTED):
     from . import workspace
     from .experiment import read
     import io,json,zipfile
     target=engine.policy.target(vm)
     header=json.loads(read(engine.paths(vm,key)[0].with_suffix('.cycle')).splitlines()[0])
-    require(header.get('expected_report')==EXPECTED,'msi_contract_required')
+    require(expected in (EXPECTED,EXTENDED_EXPECTED) and header.get('expected_report')==expected,'msi_contract_required')
     archive=workspace.paths(engine.policy,target,key)[0]
     with checked_path(str(archive)).open('rb') as stream:
         blob=stream.read(workspace.LIMIT+1)
@@ -78,12 +95,12 @@ def installation_result(engine,vm,experiment_id):
     proof=engine.job_result(vm,experiment_id+'-run')
     path,_=report_paths(engine.policy,engine.policy.target(vm),experiment_id)
     with checked_path(str(path)).open('rb') as stream:
-        raw=stream.read(161)
+        raw=stream.read(257)
     digest=hashlib.sha256(raw).hexdigest()
     require(proof['verified'] and len(raw)==proof['report_bytes']==status['report_bytes'] and
             digest==proof['report_sha256']==status['report_sha256'],'report_mismatch')
     result=decode_roundtrip(raw)
-    package=package_digest(engine,vm,experiment_id)
+    package=package_digest(engine,vm,experiment_id,EXTENDED_EXPECTED if raw.startswith(b'VHM2 ') else EXPECTED)
     require(engine.experiment_status(vm,experiment_id)==status and
             engine.job_result(vm,experiment_id+'-run')==proof,'ledger_changed')
     return dict(**result,source='guest_collector',package_sha256=package,report_sha256=digest,dispatched=False,retry_authorized=False,
