@@ -48,6 +48,7 @@ def main():
         form.add_argument(field)
     form.add_argument('--watch',default='-')
     form.add_argument('--marker-sha256',default='-')
+    form.add_argument('--cohort',choices=('zero','delayed-helper'))
     reconcile = commands.add_parser('reconcile', allow_abbrev=False)
     reconcile.add_argument('vm')
     reconcile.add_argument('request_ids', nargs='+')

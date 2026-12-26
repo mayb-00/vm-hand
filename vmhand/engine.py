@@ -152,11 +152,11 @@ class Engine:
         from .installation import installation_result
         return installation_result(self,vm,experiment_id)
 
-    def plan_form(self,vm,target_sha256,input_label,action_label,result_label,initial,watch='-',marker_sha256='-'):
+    def plan_form(self,vm,target_sha256,input_label,action_label,result_label,initial,watch='-',marker_sha256='-',cohort=None):
         from .forms import plan
         self.policy.current()
         self.policy.target(vm)
-        return plan(target_sha256,input_label,action_label,result_label,initial,watch,marker_sha256)
+        return plan(target_sha256,input_label,action_label,result_label,initial,watch,marker_sha256,cohort)
 
     def plan_study(self,vm,study_id,goal,operation,label,target_sha256):
         from .study import plan

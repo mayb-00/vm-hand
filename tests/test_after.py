@@ -53,6 +53,19 @@ class AfterTests(TestCase):
             archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),validation='expected_sha256',
             experiment=dict(report_sha256='0'*64))
 
+    def test_no_post_restore_claim_for_unapproved_dynamic_output(self):
+        self.results['original01']['validation']='windows-uia-v1'
+        with self.assertRaisesRegex(Denied,'cold_recovery_required'):
+            prepare(self.e,'lab','original01')
+
+    def test_extended_form_preserves_exact_watch_name(self):
+        self.add('cohort01',{'form.tsv':b'x\tText\tGo\tResult\tIdle\tVMHand-Lab-Test\tjob\n','Target.exe':b'example'})
+        self.results['cohort01']['recovery']['status']='cold_verified'
+        with self.assertRaisesRegex(Denied,'invalid_probe_package'):prepare(self.e,'lab','cohort01')
+        self.e.form_result.return_value['process_cohort']=dict(pattern='delayed-helper')
+        _,spec,_=prepare(self.e,'lab','cohort01')
+        self.assertTrue(spec.endswith(b'\tVMHand-Lab-Test\n'))
+
     def test_order_changes_between_reads(self):
         from unittest.mock import patch
         from vmhand.after import chronology

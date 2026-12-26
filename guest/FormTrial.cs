@@ -39,7 +39,7 @@ namespace VmHand.Sdk {
             string tree=DescribeControls();Check(tree.Length>0 && tree==DescribeControls());
             var nodes=Resolve(plan);string prior="",answer=plan[4];
             var edit=nodes[1];var button=nodes[2];var value=nodes[4];
-            var report=new StringBuilder("VHF1\n");
+            var report=new StringBuilder(plan.Length==7 ? "VHF2\n" : "VHF1\n");
             // Each case must change the displayed result. Never trust a pre-existing answer.
             foreach(string sample in new[]{"","paper","e\u0301","\u7a97\u53e3\u6d4b","\U0001F331ab","A"}) {
                 Recheck(plan,nodes);Check(Text(edit)==prior && Text(value)==answer && tree==DescribeControls());
@@ -70,7 +70,7 @@ internal static class FormTrial {
         Require(data.Length<=2048);
         var line=new UTF8Encoding(false,true).GetString(data);
         Require(line.EndsWith("\n",StringComparison.Ordinal));var row=line.Substring(0,line.Length-1).Split('\t');
-        Require(row.Length==6 && Regex.IsMatch(row[0],@"\A[0-9a-f]{64}\z"));
+        Require((row.Length==6 || (row.Length==7 && row[6]=="job")) && Regex.IsMatch(row[0],@"\A[0-9a-f]{64}\z"));
         foreach(var field in row) Require(field.Length>0 && field.Length<=100 && field.Trim()==field &&
             !Regex.IsMatch(field,@"[\p{C}\p{Zl}\p{Zp}]") && field.IsNormalized());
         Require(row[1]!=row[3] && !Regex.IsMatch(row[4],@"\A[0-9]+\z") &&
@@ -104,12 +104,17 @@ internal static class FormTrial {
         try {
             Require(new FileInfo("form.tsv").Length<=2048);var plan=Parse(File.ReadAllBytes("form.tsv"));
             Watch(plan[5],true);var before=ChangeCounts.Capture();string evidence;
+            string counts="";
+            using(var job=plan.Length==7 ? new ProcessCounts() : null)
             using(var app=new VmHand.Sdk.NativeSurface("Target.exe",plan[0])) {
-                app.DiscoverWindow(8500);evidence=app.Measure(plan);app.CloseAndVerify();
+                app.DiscoverWindow(8500);evidence=app.Measure(plan);
+                if(job!=null) counts=job.Sample();
+                app.CloseAndVerify();
+                if(job!=null) counts+=job.AfterExit()+"\n";
             }
             var marker=Watch(plan[5],false);var delta=before.Delta(ChangeCounts.Capture());
             Require(Watch(plan[5],false)==marker);
-            byte[] raw=Encoding.ASCII.GetBytes(evidence+marker+"\n"+delta+"\n");
+            byte[] raw=Encoding.ASCII.GetBytes(evidence+marker+"\n"+delta+"\n"+counts);
             using(var output=new FileStream("report.bin",FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
                 output.Write(raw,0,raw.Length);output.Flush(true);
             }

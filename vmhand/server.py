@@ -79,11 +79,11 @@ def server(engine):
 
     @app.tool(annotations=read)
     async def plan_form(vm: str, target_sha256: str, input_label: str, action_label: str, result_label: str,
-                        initial: str, watch: str='-', marker_sha256: str='-') -> dict[str, Any]:
+                        initial: str, watch: str='-', marker_sha256: str='-', cohort: str | None=None) -> dict[str, Any]:
         """Design a UTF-16 measurement trial from approved public captions. No executable, input text or VM access."""
         return await to_thread(engine.call,'plan_form',vm=vm,target_sha256=target_sha256,input_label=input_label,
                                action_label=action_label,result_label=result_label,initial=initial,watch=watch,
-                               marker_sha256=marker_sha256)
+                               marker_sha256=marker_sha256,cohort=cohort)
 
     @app.tool(annotations=read)
     async def plan_study(vm: str, study_id: str, goal: str, operation: str, label: str, target_sha256: str) -> dict[str, Any]:

@@ -23,12 +23,16 @@ def member(engine,vm,key,report,name,files):
 
 def prepare(engine,vm,key):
     report=engine.experiment_report(vm,key)
-    require(not report['review_required'] and report['recovery']['status']=='cold_verified' and
+    require(not report['review_required'] and report.get('validation')=='expected_sha256' and
+            report['recovery']['status']=='cold_verified' and
             report.get('console_login',{}).get('status')=='observed_transition','cold_recovery_required')
     result=engine.form_result(vm,key)
     require(result['marker_sha256'] and not result['review_required'],'marker_required')
     line=member(engine,vm,key,report,'form.tsv',['Experiment.exe','Target.exe','form.tsv'])
     fields=line.split(b'\t')
+    if len(fields)==7 and fields[-1]==b'job\n' and 'process_cohort' in result:
+        fields=fields[:6]
+        fields[-1]+=b'\n'
     require(len(fields)==6 and line.count(b'\n')==1 and re.fullmatch(rb'VMHand-Lab-[A-Za-z0-9]{1,32}\n',fields[-1]),
             'invalid_probe_package')
     summary=report['summary_sha256'].encode('ascii')
