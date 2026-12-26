@@ -187,6 +187,44 @@ class Operations(TestCase):
         self.assertTrue(self.apply('resume')['prior'])
         self.assertEqual(self.fake.calls, ['resume'])
 
+    def test_passive_cold_recovery_keeps_original_request_and_guard(self):
+        from dataclasses import replace
+        target=replace(self.policy.target('lab'),actions=('desktop_start',),pipe='a'*32)
+        e=self.engine=Engine(replace(self.policy,targets={'lab':target}),self.fake)
+        e.cold_memory_wait=300
+        for index,mode in enumerate(('wrong_window','stop','power','deadline','late','gap','revoke','final_loss','recover')):
+            clock=[0];checks=[];key='coldcase0'+str(index)
+            self.fake.power='off'
+            def guard():
+                if mode=='stop' and clock[0]>=121:raise Denied('operator_stop')
+                if mode=='revoke' and len(checks)>=4:raise Denied('operator_stop')
+            def gui(vm,*,execute,resume):
+                self.assertFalse(execute or resume);checks.append(clock[0])
+                if clock[0]==120 or (mode=='deadline' and clock[0]):
+                    raise Denied('window_changed' if mode=='wrong_window' else 'needs_workstation_foreground')
+                if mode=='power' and clock[0]:self.fake.power='running'
+                if mode=='final_loss' and len(checks)==4:raise Denied('needs_workstation_foreground')
+                if mode=='late' and clock[0]==241:clock[0]+=2
+                if mode=='gap' and clock[0]==241:clock[0]+=4
+            def gate(floor,**kw):
+                return headroom(floor,lambda:9000,lambda:clock[0],lambda t:clock.__setitem__(0,clock[0]+t),**kw)
+            def dispatch(vm,action,token):
+                self.assertEqual((mode,action,token),('recover','desktop_start',key))
+                self.fake.power='running'
+            e.dispatch_guard=guard
+            e.cold_memory_wait=242 if mode=='late' else 300
+            with patch.object(self.fake,'desktop_start',gui,create=True),patch('vmhand.engine.headroom',gate),\
+                 patch.object(self.fake,'dispatch',side_effect=dispatch) as sent:
+                result=self.apply('desktop_start',key)
+                if mode=='recover':
+                    self.assertEqual(result['stage'],'verified');self.assertEqual(checks,[0,120,241,241])
+                    self.apply('desktop_start',key);sent.assert_called_once()
+                else:
+                    sent.assert_not_called();self.assertEqual(result['stage'],'blocked')
+                    self.assertEqual(result['reason'],dict(wrong_window='window_changed',stop='operator_stop',
+                        power='state_changed',deadline='memory_window_expired',late='memory_window_expired',
+                        gap='sampling_gap',revoke='operator_stop',final_loss='needs_workstation_foreground')[mode])
+
     def test_lost_foreground_after_memory_window_blocks_before_dispatch(self):
         from dataclasses import replace
         from vmhand.policy import Denied

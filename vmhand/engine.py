@@ -50,8 +50,9 @@ def readiness(action, status, target):
     return 'plan_first'
 
 
-def headroom(floor, read=available_mib, now=time.monotonic, sleep=time.sleep, *, check=None, max_wait_s=None):
+def headroom(floor, read=available_mib, now=time.monotonic, sleep=time.sleep, *, check=None, max_wait_s=None, confirm=None):
     require(max_wait_s is None or (type(max_wait_s) is int and 121 <= max_wait_s <= 360), 'invalid_memory_wait')
+    require(confirm is None or (callable(confirm) and max_wait_s is not None and check is not None), 'invalid_memory_wait')
     current = read()
     first = last = now()
     start = None
@@ -68,7 +69,16 @@ def headroom(floor, read=available_mib, now=time.monotonic, sleep=time.sleep, *,
         else:
             low = min(low, current)
             if last-start >= 120:
-                return low
+                if confirm is None:
+                    return low
+                ready = confirm()
+                finished = now()
+                require(0 <= finished-last < 4, 'sampling_gap')
+                require(finished-first <= max_wait_s, 'memory_window_expired')
+                if ready:
+                    return low
+                # Never carry a completed sample window across lost foreground.
+                start = None
         if max_wait_s is not None:
             require(last-first < max_wait_s, 'memory_window_expired')
         sleep(1)
@@ -529,7 +539,17 @@ class Engine:
                         guard = getattr(self, 'dispatch_guard', None)
                         cap = getattr(self, 'cold_memory_wait', None)
                         if cap is not None and action == 'desktop_start' and guard is not None:
-                            headroom(target.min_free_mib, check=guard, max_wait_s=cap)
+                            def confirm():
+                                self.policy.current()
+                                guard()
+                                try:
+                                    self.backend.desktop_start(target, execute=False, resume=False)
+                                except Denied as exc:
+                                    if exc.args != ('needs_workstation_foreground',):
+                                        raise
+                                    return False
+                                return True
+                            headroom(target.min_free_mib, check=guard, max_wait_s=cap, confirm=confirm)
                         elif guard is None:
                             headroom(target.min_free_mib)
                         else:
@@ -548,7 +568,7 @@ class Engine:
                         else:
                             saved.require_cold(target.vmx)
                     if action in ('desktop_start','desktop_resume'):
-                        # The original menu preflight predates the entire headroom window.
+                        # Check again after live state verification. No retries beyond the sample window.
                         # A changed foreground is a refusal, not an attempted start.
                         self.backend.desktop_start(target,execute=False,resume=action=='desktop_resume')
                     if action in ('shutdown', 'suspend'):
