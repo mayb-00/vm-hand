@@ -56,6 +56,17 @@ namespace VmHand.Sdk {
                 object value=element.GetCurrentPropertyValue(property,true);
                 Check(value is T);return (T)value;
             }
+#if SURFACE_CHECKBOX
+            internal TogglePattern Confirm(string label,ToggleState expected) {
+                Check(ProcessId==pid && TypeId==ControlType.CheckBox.Id && Enabled &&
+                    !Read<bool>(AutomationElement.IsPasswordProperty) &&
+                    !Read<bool>(AutomationElement.IsOffscreenProperty) &&
+                    Read<string>(AutomationElement.NameProperty)==label);
+                var pattern=element.GetCurrentPattern(TogglePattern.Pattern) as TogglePattern;
+                Check(pattern!=null && pattern.Current.ToggleState==expected);
+                return pattern;
+            }
+#endif
             internal override int ProcessId { get { return Read<int>(AutomationElement.ProcessIdProperty); } }
             internal override int[] Identity { get { return element.GetRuntimeId(); } }
             internal override bool Password { get {
@@ -88,6 +99,11 @@ namespace VmHand.Sdk {
             readonly HashSet<string> seen=new HashSet<string>();
             internal readonly List<string> identities=new List<string>();
             internal readonly StringBuilder rows=new StringBuilder();
+#if SURFACE_CHECKBOX
+            readonly List<bool> container=new List<bool>();
+            internal Control checkbox;
+            internal int selected=-1;
+#endif
             int count;
             static int Bit(bool flag) { return flag ? 1 : 0; }
             internal void Visit(Node node,int pid,int parent,int depth) {
@@ -101,14 +117,53 @@ namespace VmHand.Sdk {
                 if (password) { Check(depth!=0);return; }
                 int index=count++, type=node.TypeId;
                 Check(type>=50000 && type<=50040);
+                bool enabled=node.Enabled, toggle=node.ToggleAvailable;
+#if SURFACE_CHECKBOX
+                bool active=enabled && (index==0 ? type==ControlType.Window.Id : container[parent]);
+                container.Add(active && (index==0 || type==ControlType.Group.Id || type==ControlType.Pane.Id));
+                if(active && index>0 && type==ControlType.CheckBox.Id && toggle) {
+                    Check(selected<0);selected=index;checkbox=(Control)node;
+                }
+#endif
                 // Preorder, zero-based; root parent -1. No provider strings in the wire format.
                 rows.AppendFormat(CultureInfo.InvariantCulture,"{0} {1} {2} {3} {4} {5} {6} {7}\n",
-                    index,parent,type,Bit(node.Enabled),Bit(node.InvokeAvailable),Bit(node.ValueAvailable),
-                    Bit(node.ToggleAvailable),Bit(node.SelectionAvailable));
+                    index,parent,type,Bit(enabled),Bit(node.InvokeAvailable),Bit(node.ValueAvailable),
+                    Bit(toggle),Bit(node.SelectionAvailable));
                 for (Node child=node.First();child!=null;child=child.Next()) Visit(child,pid,index,depth+1);
             }
         }
 
+#if SURFACE_CHECKBOX
+        // Synchronous on the runner MTA. Never leave a detached worker able to toggle later.
+        internal static void Sequence(Func<ToggleState,Action> confirm,Action settle) {
+            foreach(ToggleState state in new[]{ToggleState.Off,ToggleState.On}) {
+                confirm(state);settle();
+                Action change=confirm(state);
+                change();settle();
+            }
+            confirm(ToggleState.Off);settle();confirm(ToggleState.Off);
+        }
+        internal static void VerifyCheckbox(IntPtr root,int pid,string digest,int index,string label,Action guard) {
+            Sample pinned=null;
+            Sequence(delegate(ToggleState expected) {
+                guard();Owned(root,pid);
+                var current=new Sample();
+                current.Visit(new Control(AutomationElement.FromHandle(root),root,pid,true),pid,-1,0);
+                Check(current.selected==index && current.checkbox!=null);
+                if(pinned==null) {
+                    byte[] bytes=Encoding.ASCII.GetBytes("VHU1\n"+current.rows.ToString());
+                    using(var hash=System.Security.Cryptography.SHA256.Create())
+                        Check(BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-","").ToLowerInvariant()==digest);
+                    pinned=current;
+                } else {
+                    Check(pinned.rows.Equals(current.rows) && pinned.identities.Count==current.identities.Count);
+                    for(int i=0;i<pinned.identities.Count;i++) Check(pinned.identities[i]==current.identities[i]);
+                }
+                var pattern=current.checkbox.Confirm(label,expected);
+                guard();return pattern.Toggle;
+            },delegate {System.Threading.Thread.Sleep(120);});
+        }
+#endif
         internal static string Stable(Func<Node> open,int pid) {
             Check(pid>0);
             var a=new Sample();a.Visit(open(),pid,-1,0);

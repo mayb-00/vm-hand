@@ -161,6 +161,16 @@ namespace VmHand.Sdk {
             throw new TimeoutException();
         }
 #if SURFACE_UIA
+#if SURFACE_CHECKBOX
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        public void VerifyCheckbox(string projection,int index,string label) {
+            var clock=Stopwatch.StartNew();
+            Action guard=delegate {
+                Guard();Check(GetForegroundWindow()==root && clock.ElapsedMilliseconds<12000);
+            };
+            guard();UiaProjection.VerifyCheckbox(root,pid,projection,index,label,guard);guard();
+        }
+#endif
         [DllImport("user32.dll")] static extern bool SetThreadDesktop(IntPtr desktop);
         // The caller must already have selected this exact window using WaitWindow.
         public string DescribeAutomation() {

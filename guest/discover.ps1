@@ -1,6 +1,8 @@
-param([Parameter(Mandatory)][string]$Target,[Parameter(Mandatory)][string]$Sha256,[Parameter(Mandatory)][string]$Output,[switch]$Automation)
+param([Parameter(Mandatory)][string]$Target,[Parameter(Mandatory)][string]$Sha256,[Parameter(Mandatory)][string]$Output,[switch]$Automation,[string]$CheckboxPlan,[switch]$DisposableTarget)
 $ErrorActionPreference='Stop'
 if ($Sha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $Target -notmatch '\.exe\z' -or (Test-Path -LiteralPath $Output)) {throw 'Invalid discovery package'}
+if ($PSBoundParameters.ContainsKey('CheckboxPlan') -ne $DisposableTarget.IsPresent -or
+    ($DisposableTarget -and ($Automation -or -not $CheckboxPlan))) {throw 'Checkbox mode requires an approved disposable target'}
 $file=Get-Item -LiteralPath $Target
 if ($file.Length -lt 1 -or $file.Length -gt 15MB) {throw 'Invalid image size'}
 # PowerShell 5 may inherit a PS7-only module path on CI hosts. Do not depend on Get-FileHash.
@@ -21,9 +23,15 @@ if (-not (Test-ImageDigest $image)) {throw 'Copy mismatch'}
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $program=Join-Path $dir 'Experiment.exe'
 $extra=@()
-if ($Automation) {
+if ($CheckboxPlan) {
+    $plan=Get-Item -LiteralPath $CheckboxPlan
+    if ($plan.Length -lt 1 -or $plan.Length -gt 512) {throw 'Invalid checkbox plan'}
+    [IO.File]::Copy($plan.FullName,(Join-Path $dir 'checkbox.tsv'),$false)
+    $extra+=@('/define:SURFACE_CHECKBOX')
+}
+if ($Automation -or $CheckboxPlan) {
     $wpf=Join-Path (Split-Path $csc) 'WPF'
-    $extra=@('/define:SURFACE_UIA',"/r:$wpf\UIAutomationClient.dll","/r:$wpf\UIAutomationTypes.dll","/r:$wpf\WindowsBase.dll",(Join-Path $PSScriptRoot 'UiaProjection.cs'))
+    $extra+=@('/define:SURFACE_UIA',"/r:$wpf\UIAutomationClient.dll","/r:$wpf\UIAutomationTypes.dll","/r:$wpf\WindowsBase.dll",(Join-Path $PSScriptRoot 'UiaProjection.cs'))
 }
 & $csc /nologo /platform:x64 /optimize+ /warnaserror+ /define:SURFACE_INTERACTIVE "/out:$program" @extra (Join-Path $PSScriptRoot 'Discover.cs') (Join-Path $PSScriptRoot 'NativeSurface.cs') (Join-Path $PSScriptRoot 'Vitals.cs')
 if ($LASTEXITCODE -ne 0) {throw 'Discovery build failed'}

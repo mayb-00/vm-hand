@@ -86,6 +86,11 @@ def server(engine):
                                marker_sha256=marker_sha256)
 
     @app.tool(annotations=read)
+    async def plan_checkbox(vm: str, experiment_id: str, label: str) -> dict[str, Any]:
+        """Draft only: one reviewed UIA checkbox with a public label. No interaction or staging."""
+        return await to_thread(engine.call, 'plan_checkbox', vm=vm, experiment_id=experiment_id, label=label)
+
+    @app.tool(annotations=read)
     async def plan_field(vm: str, experiment_id: str, label: str) -> dict[str, Any]:
         """Draft a synthetic field test from a verified GUI survey. Use a public label only. No execution."""
         return await to_thread(engine.call, 'plan_field', vm=vm, experiment_id=experiment_id, label=label)

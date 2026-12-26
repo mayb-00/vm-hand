@@ -89,6 +89,36 @@ def validate_label(label):
             'invalid_field_label')
 
 
+def plan_checkbox(engine,vm,experiment_id,label):
+    """Draft an off/on/off check, never identify a control from its type alone."""
+    from .workspace import LIMIT,paths
+    validate_label(label)
+    proof=engine.experiment_report(vm,experiment_id)
+    status=proof['experiment']
+    require(not proof['review_required'] and status.get('contract')==AUTOMATION and
+            status.get('execution')=='interactive','verified_discovery_required')
+    containers, candidates = [], []
+    for node in status['automation']:
+        kind=node['type_id']
+        parent=node['parent']
+        active=node['enabled'] and (kind==50032 if parent==-1 else containers[parent])
+        containers.append(active and (parent==-1 or kind in (50026,50033)))
+        if active and parent!=-1 and kind==50002 and node['toggle_available']:
+            candidates.append(node['index'])
+    require(len(candidates)==1,'checkbox_not_unique')
+    path=paths(engine.policy,engine.policy.target(vm),experiment_id)[0]
+    with checked_path(str(path)).open('rb') as stream:
+        data=stream.read(LIMIT+1)
+    require(len(data)<=LIMIT and hashlib.sha256(data).hexdigest()==proof['archive_sha256'],'workspace_mismatch')
+    target=target_digest(data)
+    projection=status['report_sha256']
+    spec=f'VHT1\t{target}\t{projection}\t{candidates[0]}\t{label}\n'
+    require(engine.experiment_report(vm,experiment_id)==proof,'ledger_changed')
+    return dict(dispatched=False,requires_review=True,match='not_tested',candidate_index=candidates[0],
+                target_sha256=target,projection_sha256=projection,checkbox_tsv=spec,
+                expected_report_sha256=hashlib.sha256(b'checkbox-off-on-off\n').hexdigest())
+
+
 def plan_field(engine,vm,experiment_id,label):
     """Draft only. Never write a file, register an invitation or dispatch a command."""
     from .workspace import LIMIT,paths

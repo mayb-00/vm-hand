@@ -15,7 +15,7 @@ def main():
                          'restore_review': ('vm', 'anchor', 'safety'),
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
                          'collect_results': ('vm', 'experiment_id'), 'export-results': ('vm', 'experiment_id'),
-                         'experiment_report': ('vm', 'experiment_id'), 'installation_result': ('vm', 'experiment_id'), 'form_result': ('vm','experiment_id'), 'verify_restoration': ('vm','experiment_id','probe_id'), 'plan_field': ('vm', 'experiment_id', 'label'), 'diagnose': ('vm', 'experiment_id'),
+                         'experiment_report': ('vm', 'experiment_id'), 'installation_result': ('vm', 'experiment_id'), 'form_result': ('vm','experiment_id'), 'verify_restoration': ('vm','experiment_id','probe_id'), 'plan_field': ('vm', 'experiment_id', 'label'), 'plan_checkbox': ('vm', 'experiment_id', 'label'), 'diagnose': ('vm', 'experiment_id'),
                          'verify_adaptation': ('vm','experiment_id','goal','source_goal','contract_sha256'),
                          'deliver_goal': ('vm','experiment_id','goal'), 'pursue_goal': ('vm','experiment_id','goal'), 'follow_goal': ('vm','experiment_id','goal'),
                          'wait_experiment': ('vm', 'experiment_id'), 'experiment_status': ('vm', 'experiment_id'), 'run_experiment': ('vm', 'experiment_id'),

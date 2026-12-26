@@ -11,6 +11,7 @@ SOURCE = Path(__file__).resolve().parents[1] / 'guest' / 'UiaProjection.cs'
 FIXTURE = r'''
 using System;
 using VmHand.Sdk;
+using System.Windows.Automation;
 
 sealed class Fake : UiaProjection.Node {
     internal Fake child, sibling;
@@ -50,7 +51,27 @@ sealed class Fake : UiaProjection.Node {
         catch (InvalidOperationException) { return; }
         throw new Exception("unexpected acceptance");
     }
+    static void TestTransitions() {
+        for(int fail=-1;fail<8;fail++) {
+            int reads=0, changes=0;
+            ToggleState state=ToggleState.Off;
+            try {
+                UiaProjection.Sequence(delegate(ToggleState expected) {
+                    if(reads++==fail) throw new InvalidOperationException();
+                    if(state!=expected) throw new Exception("bad transition");
+                    return delegate {
+                        if(++changes+5==fail) throw new InvalidOperationException();
+                        state=state==ToggleState.Off ? ToggleState.On : ToggleState.Off;
+                    };
+                },delegate {});
+                if(fail!=-1 || reads!=6 || changes!=2 || state!=ToggleState.Off) throw new Exception("bad result");
+            } catch(InvalidOperationException) {
+                if(fail<0 || changes!=(fail<6 ? fail/2 : fail-5)) throw new Exception("retry or late toggle");
+            }
+        }
+    }
     static void Main() {
+        TestTransitions();
         var culture=(System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone();
         culture.NumberFormat.NegativeSign="NEG";
         System.Threading.Thread.CurrentThread.CurrentCulture=culture;
@@ -91,6 +112,6 @@ class UiaTest(unittest.TestCase):
             fixture.write_text(FIXTURE, encoding='ascii')
             exe = Path(tmp) / 'Synthetic.exe'
             subprocess.run([str(framework / 'csc.exe'), '/nologo', '/langversion:5',
-                            '/target:exe', f'/out:{exe}', *refs, str(SOURCE), str(fixture)],
+                            '/target:exe', '/define:SURFACE_CHECKBOX', f'/out:{exe}', *refs, str(SOURCE), str(fixture)],
                            cwd=tmp, check=True, timeout=30)
             subprocess.run([str(exe)], cwd=tmp, check=True, timeout=10)

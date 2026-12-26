@@ -16,7 +16,7 @@ def tree(parents):
 
 class AutomationReports(TestCase):
     @skipUnless(os.name=='nt','Windows compiler required')
-    def test_both_discovery_builds_compile_without_launching_target(self):
+    def test_discovery_and_checkbox_builds_compile_without_launching_target(self):
         script=Path(__file__).resolve().parents[1]/'guest'/'discover.ps1'
         with tempfile.TemporaryDirectory() as tmp:
             target=Path(tmp)/'Sample.exe'
@@ -29,7 +29,9 @@ class AutomationReports(TestCase):
                                     timeout=45,capture_output=True)
             self.assertNotEqual(rejected.returncode,0)
             self.assertFalse(bad.exists())
-            for mode,extra in (('native',[]),('uia',['-Automation'])):
+            plan=Path(tmp)/'checkbox.tsv'
+            plan.write_bytes(b'invalid plan for compiler test')
+            for mode,extra in (('native',[]),('uia',['-Automation']),('toggle',['-CheckboxPlan',plan,'-DisposableTarget'])):
                 out=Path(tmp)/mode
                 subprocess.run([*command,hashlib.sha256(target.read_bytes()).hexdigest(),
                                 '-Output',out,*extra],cwd=tmp,env=env,timeout=45,check=True)
@@ -51,6 +53,40 @@ class AutomationReports(TestCase):
                     raw.replace(b'VHU1',b'VHC1'),bytearray(raw)):
             with self.assertRaisesRegex(Denied,'unexpected_report'):controls.decode_uia(bad)
         with self.assertRaises(Denied):controls.decode(raw)
+
+    def test_checkbox_draft_rejects_chrome_ambiguity_and_tampering(self):
+        from unittest.mock import Mock,patch
+        from zipfile import ZipFile
+        root=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        path=root/'archive.zip'
+        target=hashlib.sha256(b'app').hexdigest()
+        with ZipFile(path,'w') as z:
+            z.writestr('Target.exe',b'app')
+            z.writestr('approved.sha256',target)
+            z.writestr('Experiment.exe',b'runner')
+        self.enterContext(patch('vmhand.workspace.paths',return_value=(path,None,None)))
+        e=Mock()
+        rows=controls.decode_uia(b'VHU1\n0 -1 50032 1 0 0 0 0\n1 0 50026 1 0 0 0 0\n2 1 50002 1 0 0 1 0\n')
+        status=dict(contract=controls.AUTOMATION,execution='interactive',automation=rows,report_sha256='a'*64)
+        proof=dict(review_required=False,archive_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),experiment=status)
+        e.experiment_report.return_value=proof
+        def draft():return controls.plan_checkbox(e,'lab','survey01','Preview')
+        result=draft()
+        self.assertFalse(result['dispatched'])
+        self.assertEqual(result['checkbox_tsv'],f"VHT1\t{target}\t{'a'*64}\t2\tPreview\n")
+        for change in (dict(enabled=False),dict(type_id=50037),dict(type_id=50010),dict(type_id=50021)):
+            status['automation']=[rows[0],dict(rows[1],**change),rows[2]]
+            with self.assertRaisesRegex(Denied,'checkbox_not_unique'):draft()
+        status['automation']=rows+[dict(rows[2],index=3)]
+        with self.assertRaisesRegex(Denied,'checkbox_not_unique'):draft()
+        status['automation']=rows
+        with self.assertRaises(Denied):controls.plan_checkbox(e,'lab','survey01','A\tB')
+        e.experiment_report.side_effect=[proof,dict(proof,review_required=True)]
+        with self.assertRaisesRegex(Denied,'ledger_changed'):draft()
+        e.experiment_report.side_effect=None
+        path.write_bytes(b'changed')
+        with self.assertRaisesRegex(Denied,'workspace_mismatch'):draft()
+        e.apply.assert_not_called()
 
     def test_interactive_goal_only(self):
         target=SimpleNamespace(name='lab',vmx='vm')
