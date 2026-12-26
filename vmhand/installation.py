@@ -12,6 +12,83 @@ not establish a new install or a successful upgrade.
 """
 
 import re
+import hashlib
+
+from .policy import checked_path, require
+
+ROUNDTRIP = b'VHM1 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0\n'
+EXPECTED = hashlib.sha256(ROUNDTRIP).hexdigest()
+_GROUPS = ('services_and_drivers','uninstall','run','run_once')
+_PHASES = ('preflight','baseline','install','installed_evidence','remove','removed_evidence')
+
+
+def decode_roundtrip(raw):
+    """Only the complete positive form conveys observed product state."""
+    require(type(raw) is bytes and len(raw)<=160, 'invalid_msi_result')
+    fault = re.fullmatch(rb'VHM1 review ([0-5]) (-1|0|[1-9][0-9]{0,9}) (-1|0|[1-9][0-9]{0,9})\n',raw)
+    if fault:
+        phase,install,remove=map(int,fault.groups())
+        require(max(install,remove)<=2147483647 and
+                (install==-1 if phase<2 else install!=0 if phase==2 else install==0) and
+                (remove==-1 if phase<4 else remove!=0 if phase==4 else remove==0),'invalid_msi_result')
+        return dict(outcome='review',phase=_PHASES[phase],install_exit=None if install<0 else install,
+                    remove_exit=None if remove<0 else remove,product_state='unconfirmed')
+    require(re.fullmatch(rb'VHM1 0 0(?: (?:0|[1-9][0-9]{0,4})){16}\n',raw),'invalid_msi_result')
+    values=list(map(int,raw.split()[3:]))
+    def delta(start):
+        result={}
+        for i,name in enumerate(_GROUPS):
+            a,b=values[start+2*i:start+2*i+2]
+            require(max(a,b)<=(16384 if i==0 else 65536),'invalid_msi_result')
+            result[name]=dict(added=a,removed=b)
+        return result
+    return dict(outcome='matched' if raw==ROUNDTRIP else 'unexpected_changes',install_exit=0,remove_exit=0,
+                product_state='observed_absent_present_absent',during=delta(0),after=delta(8))
+
+
+def package_digest(engine,vm,key):
+    from . import workspace
+    from .experiment import read
+    import io,json,zipfile
+    target=engine.policy.target(vm)
+    header=json.loads(read(engine.paths(vm,key)[0].with_suffix('.cycle')).splitlines()[0])
+    require(header.get('expected_report')==EXPECTED,'msi_contract_required')
+    archive=workspace.paths(engine.policy,target,key)[0]
+    with checked_path(str(archive)).open('rb') as stream:
+        blob=stream.read(workspace.LIMIT+1)
+    require(len(blob)<=workspace.LIMIT and hashlib.sha256(blob).hexdigest()==header['sha256'],'workspace_mismatch')
+    with zipfile.ZipFile(io.BytesIO(blob)) as bundle:
+        entries=bundle.infolist()
+        require(len(entries)==3 and {e.filename for e in entries}=={'Reviewed.msi','product.tsv','Experiment.exe'}
+                and all(e.compress_type==zipfile.ZIP_STORED and 0<e.file_size==e.compress_size<=len(blob)
+                        and e.orig_filename==e.filename and not e.flag_bits&1 for e in entries)
+                and bundle.getinfo('product.tsv').file_size<=512,'invalid_msi_bundle')
+        sha=hashlib.sha256(bundle.read('Reviewed.msi')).hexdigest()
+        spec=bundle.read('product.tsv')
+        require(spec.startswith(sha.encode('ascii')+b'\t') and spec.count(b'\t')==7 and spec.endswith(b'\n')
+                and spec.count(b'\n')==1,'invalid_msi_bundle')
+        return sha
+
+
+def installation_result(engine,vm,experiment_id):
+    from .workspace import report_paths
+    status=engine.experiment_status(vm,experiment_id)
+    require(status.get('execution')=='interactive' and status.get('input_desktop_verified') is True and
+            (status['status']=='verified' or status.get('reason')=='unexpected_report'), 'installation_result_unavailable')
+    proof=engine.job_result(vm,experiment_id+'-run')
+    path,_=report_paths(engine.policy,engine.policy.target(vm),experiment_id)
+    with checked_path(str(path)).open('rb') as stream:
+        raw=stream.read(161)
+    digest=hashlib.sha256(raw).hexdigest()
+    require(proof['verified'] and len(raw)==proof['report_bytes']==status['report_bytes'] and
+            digest==proof['report_sha256']==status['report_sha256'],'report_mismatch')
+    result=decode_roundtrip(raw)
+    package=package_digest(engine,vm,experiment_id)
+    require(engine.experiment_status(vm,experiment_id)==status and
+            engine.job_result(vm,experiment_id+'-run')==proof,'ledger_changed')
+    return dict(**result,source='guest_collector',package_sha256=package,report_sha256=digest,dispatched=False,retry_authorized=False,
+                review_required=result['outcome']!='matched' or status['status']!='verified' or
+                status['stop_requested'] or proof['held'])
 
 
 _FIELDS = frozenset(('registered', 'version', 'binary_verified'))

@@ -58,6 +58,11 @@ def server(engine):
         return await to_thread(engine.call, 'diagnose', vm=vm, experiment_id=experiment_id)
 
     @app.tool(annotations=read)
+    async def installation_result(vm: str, experiment_id: str) -> dict[str, Any]:
+        """Read a reviewed per-user MSI round trip and registry change counts. No install or retry."""
+        return await to_thread(engine.call, 'installation_result', vm=vm, experiment_id=experiment_id)
+
+    @app.tool(annotations=read)
     async def plan_field(vm: str, experiment_id: str, label: str) -> dict[str, Any]:
         """Draft a synthetic field test from a verified GUI survey. Use a public label only. No execution."""
         return await to_thread(engine.call, 'plan_field', vm=vm, experiment_id=experiment_id, label=label)

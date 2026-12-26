@@ -1,0 +1,88 @@
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import Mock
+
+from vmhand.installation import ROUNDTRIP, EXPECTED, decode_roundtrip, installation_result
+from vmhand.policy import Denied
+
+
+class MsiTests(unittest.TestCase):
+    def test_counts_are_not_process_success(self):
+        self.assertEqual(EXPECTED,'5a3fe919b1d4f1dc15a1cbd10fc7d92fc5ac77534cec5d970f3f00604d4069ee')
+        evidence=decode_roundtrip(ROUNDTRIP)
+        self.assertEqual(evidence['during']['uninstall'],{'added':1,'removed':0})
+        self.assertEqual(evidence['outcome'],'matched')
+        residual=decode_roundtrip(ROUNDTRIP[:-2]+b'1\n')
+        self.assertEqual(residual['outcome'],'unexpected_changes')
+        self.assertEqual(residual['after']['run_once']['removed'],1)
+        for raw in [b'VHM1 review 1 -1 -1\n',b'VHM1 review 2 3010 -1\n',b'VHM1 review 3 0 -1\n',
+                    b'VHM1 review 4 0 1618\n',b'VHM1 review 5 0 0\n']:
+            self.assertEqual(decode_roundtrip(raw)['product_state'],'unconfirmed')
+        for raw in [b'VHM1 review 2 0 -1\n',b'VHM1 review 1 0 0\n',b'VHM1 review 4 -1 1603\n',
+                    b'VHM1 review 4 0 0\n',b'VHM1 review 2 9999999999 -1\n',ROUNDTRIP[:-1],
+                    ROUNDTRIP+b'\n',ROUNDTRIP[:-2]+b'65537\n',ROUNDTRIP.replace(b' 1 ',b' 01 ')]:
+            with self.subTest(raw=raw),self.assertRaises(Denied):
+                decode_roundtrip(raw)
+
+    def test_mismatch_can_be_reviewed_but_never_retried(self):
+        root=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        e=Mock();e.policy.state=root;e.policy.target.return_value.name='lab'
+        raw=b'VHM1 review 2 1603 -1\n';path=root/'lab.example01.report';path.write_bytes(raw)
+        binding=dict(report_bytes=len(raw),report_sha256=hashlib.sha256(raw).hexdigest())
+        e.experiment_status.return_value=dict(**binding,execution='interactive',input_desktop_verified=True,
+            status='review',reason='unexpected_report',stop_requested=False)
+        e.job_result.return_value=dict(**binding,verified=True,held=False)
+        import json,zipfile
+        e.paths.return_value=(root/'lab.example01.jsonl',root/'lab.hold')
+        archive=root/'lab.example01.input.zip'
+        with zipfile.ZipFile(archive,'w') as z:
+            z.writestr('Experiment.exe',b'collector')
+            z.writestr('Reviewed.msi',b'fixture')
+            z.writestr('product.tsv',hashlib.sha256(b'fixture').hexdigest()+'\tx'*7+'\n')
+        cycle=root/'lab.example01.cycle'
+        header=dict(sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),expected_report='b'*64)
+        cycle.write_text(json.dumps(header)+'\n')
+        with self.assertRaisesRegex(Denied,'msi_contract_required'):
+            installation_result(e,'lab','example01')
+        header['expected_report']=EXPECTED
+        cycle.write_text(json.dumps(header)+'\n')
+        response=installation_result(e,'lab','example01')
+        self.assertTrue(response['review_required'])
+        self.assertFalse(response['retry_authorized'])
+        self.assertEqual(response['install_exit'],1603)
+        e.apply.assert_not_called()
+        path.write_bytes(ROUNDTRIP)
+        with self.assertRaisesRegex(Denied,'report_mismatch'):
+            installation_result(e,'lab','example01')
+
+    @unittest.skipUnless(os.name=='nt','Windows .NET Framework compiler')
+    def test_compile_and_parse_only_never_install_on_host(self):
+        root=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        guest=Path(__file__).resolve().parents[1]/'guest'
+        subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
+                        guest/'msi.ps1','-Output',root/'out'],check=True,timeout=20)
+        source=root/'ParserTest.cs'
+        source.write_text('''using System;
+using System.IO;
+using System.Text;
+class ParserTest {
+    static int Main() {
+        string good=new string('a',64)+"\\t";
+        for(int i=0;i<3;i++) good+=Guid.NewGuid().ToString("B").ToUpperInvariant()+"\\t";
+        good+="1.0.0\\tLab01234567\\tsample.txt\\t"+new string('b',64)+"\\n";
+        if(MsiRoundtrip.Parse(Encoding.ASCII.GetBytes(good)).Length!=8) return 1;
+        foreach(string bad in new[]{good+"\\n",good.Replace("sample.txt","..\\\\x.txt"),good.Replace("Lab","..\\\\"),
+                 good.Replace("1.0.0","1.0.0.1"),good.Replace("sample.txt","sample.exe"),good.Replace("1.0.0","256.0.0")}) {
+            try { MsiRoundtrip.Parse(Encoding.ASCII.GetBytes(bad));return 2; } catch(InvalidDataException) {}
+        }
+        return 0;
+    }
+}''',encoding='ascii')
+        csc=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+        subprocess.run([csc,'/nologo','/main:ParserTest','/out:'+str(root/'ParserTest.exe'),source,
+                        guest/'MsiRoundtrip.cs',guest/'ChangeCounts.cs',guest/'Vitals.cs'],check=True,timeout=15)
+        subprocess.run([root/'ParserTest.exe'],cwd=root,check=True,timeout=5)

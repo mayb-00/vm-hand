@@ -1,0 +1,102 @@
+// Only reviewed, self-contained, per-user packages in disposable interactive labs.
+using System;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+
+internal static class MsiRoundtrip {
+    [DllImport("msi.dll",CharSet=CharSet.Unicode)] static extern uint MsiEnumProductsEx(string product,string sid,uint contexts,uint index,StringBuilder id,out uint context,StringBuilder user,ref uint size);
+    [DllImport("msi.dll",CharSet=CharSet.Unicode)] static extern uint MsiGetProductInfoEx(string product,string sid,uint context,string property,StringBuilder value,ref uint size);
+    [DllImport("msi.dll",CharSet=CharSet.Unicode)] static extern int MsiGetComponentPathEx(string product,string component,string sid,uint context,StringBuilder file,ref uint size);
+    [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr token,int kind,out int value,int size,out int length);
+    static void Check(bool condition) { if(!condition) throw new InvalidDataException(); }
+    static string Hash(Stream stream) {
+        using(var sha=SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
+    }
+    internal static string[] Parse(byte[] bytes) {
+        Check(bytes.Length<=512 && Array.TrueForAll(bytes,x=>x<128));
+        string line=Encoding.ASCII.GetString(bytes);Check(line.EndsWith("\n",StringComparison.Ordinal));
+        var f=line.Substring(0,line.Length-1).Split('\t');Check(f.Length==8);
+        foreach(int i in new[]{0,7}) Check(Regex.IsMatch(f[i],@"\A[0-9a-f]{64}\z"));
+        for(int i=1;i<=3;i++) {
+            Guid id;Check(Guid.TryParseExact(f[i],"B",out id) && id!=Guid.Empty && id.ToString("B").ToUpperInvariant()==f[i]);
+            for(int j=1;j<i;j++) Check(f[i]!=f[j]);
+        }
+        Version version;Check(Version.TryParse(f[4],out version) && version.Build>=0 && version.Revision<0 && version.ToString()==f[4]
+            && version.Major<=255 && version.Minor<=255 && version.Build<=65535);
+        Check(Regex.IsMatch(f[5],@"\ALab[A-Za-z0-9]{8,40}\z") && Regex.IsMatch(f[6],@"\Asample[0-9]{0,8}\.txt\z"));
+        return f;
+    }
+    static string User() {
+        Check(Environment.Is64BitProcess && Environment.UserInteractive && VmHand.Vitals.Desktop()=='Y');
+        using(var id=WindowsIdentity.GetCurrent()) {
+            int value,size;
+            Check(id.IsAuthenticated && !id.IsSystem && !id.IsAnonymous && id.User.IsAccountSid() &&
+                !new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator) &&
+                GetTokenInformation(id.Token,20,out value,4,out size) && size==4 && value==0);
+            return id.User.Value;
+        }
+    }
+    static string Property(string code,string key) {
+        var text=new StringBuilder(256);uint size=256;
+        Check(MsiGetProductInfoEx(code,null,2,key,text,ref size)==0 && size==text.Length);return text.ToString();
+    }
+    static void Observe(string[] f,string user,string folder,bool installed) {
+        Check(user==User());
+        var code=new StringBuilder(39);var sid=new StringBuilder(256);uint context,size=256;
+        uint result=MsiEnumProductsEx(f[1],null,7,0,code,out context,sid,ref size);
+        if(installed) {
+            Check(result==0 && context==2 && code.ToString()==f[1] && sid.ToString()==user);
+            size=256;Check(MsiEnumProductsEx(f[1],null,7,1,code,out context,sid,ref size)==259);
+            Check(Property(f[1],"VersionString")==f[4] && Property(f[1],"PackageCode")==f[2]);
+        } else Check(result==259);
+        string data=Path.GetDirectoryName(folder);
+        for(var dir=new DirectoryInfo(data);dir!=null;dir=dir.Parent) Check(dir.Exists && (dir.Attributes&FileAttributes.ReparsePoint)==0);
+        Check(Directory.GetFileSystemEntries(data,f[5]).Length==(installed?1:0));
+        if(installed) {
+            Check((File.GetAttributes(folder)&FileAttributes.ReparsePoint)==0 && Directory.GetFileSystemEntries(folder).Length==1);
+            var file=Path.Combine(folder,f[6]);var actual=new StringBuilder(512);size=512;
+            Check(MsiGetComponentPathEx(f[1],f[3],null,2,actual,ref size)==3 && String.Equals(actual.ToString(),file,StringComparison.OrdinalIgnoreCase));
+            Check((File.GetAttributes(file)&FileAttributes.ReparsePoint)==0);
+            using(var stream=File.OpenRead(file)) Check(stream.Length>0 && stream.Length<=1048576 && Hash(stream)==f[7]);
+        }
+    }
+    static int Execute(string args) {
+        var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),args+" /qn /norestart") { UseShellExecute=false,WorkingDirectory=Environment.SystemDirectory };
+        using(var process=Process.Start(info)) { Check(process!=null && process.WaitForExit(17000));return process.ExitCode; }
+    }
+    static int Main() {
+        int phase=0,install=-1,remove=-1;string result;
+        try {
+            string user=User();
+            foreach(var hive in new[]{Registry.CurrentUser,Registry.LocalMachine}) using(var key=hive.OpenSubKey(@"Software\Policies\Microsoft\Windows\Installer"))
+                Check(key==null || Object.Equals(key.GetValue("AlwaysInstallElevated",0),0));
+            Check(new FileInfo("product.tsv").Length<=512);
+            var f=Parse(File.ReadAllBytes("product.tsv"));
+            string path=Path.GetFullPath("Reviewed.msi");
+            Check(!path.StartsWith(@"\\") && (File.GetAttributes(path)&FileAttributes.ReparsePoint)==0);
+            string data=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            Check(Path.IsPathRooted(data) && !data.StartsWith(@"\\") && new DriveInfo(Path.GetPathRoot(data)).DriveType==DriveType.Fixed);
+            string folder=Path.Combine(data,f[5]);
+            using(var pin=File.OpenRead(path)) {
+                Check(pin.Length>0 && pin.Length<=16*1024*1024 && Hash(pin)==f[0]);
+                phase=1;Observe(f,user,folder,false);var before=ChangeCounts.Capture();Observe(f,user,folder,false);
+                phase=2;install=Execute("/i \""+path+"\"");Check(install==0);
+                phase=3;Observe(f,user,folder,true);var during=ChangeCounts.Capture();Observe(f,user,folder,true);
+                phase=4;remove=Execute("/x "+f[1]);Check(remove==0);
+                phase=5;Observe(f,user,folder,false);var after=ChangeCounts.Capture();Observe(f,user,folder,false);
+                result="VHM1 0 0 "+before.Delta(during)+" "+before.Delta(after)+"\n";
+            }
+        } catch { result=String.Format(CultureInfo.InvariantCulture,"VHM1 review {0} {1} {2}\n",phase,install,remove); }
+        using(var file=new FileStream("report.bin",FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+            var bytes=Encoding.ASCII.GetBytes(result);file.Write(bytes,0,bytes.Length);file.Flush(true);
+        }
+        return 0; // collector exit, not installation success; compare the entire approved result
+    }
+}
