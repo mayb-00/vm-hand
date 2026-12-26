@@ -28,6 +28,7 @@
 !/operator/recover_report.py
 !/operator/after.py
 !/operator/adapt.py
+!/operator/study.py
 !/tests/
 !/tests/*.py
 !/docs/

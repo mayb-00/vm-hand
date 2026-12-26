@@ -122,7 +122,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'memory_margin', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'plan_field', 'plan_checkbox', 'plan_form', 'form_result', 'verify_restoration', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'verify_adaptation', 'deliver_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'memory_margin', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'plan_field', 'plan_checkbox', 'plan_study', 'study_result', 'plan_form', 'form_result', 'verify_restoration', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'verify_adaptation', 'deliver_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -157,6 +157,14 @@ class Engine:
         self.policy.current()
         self.policy.target(vm)
         return plan(target_sha256,input_label,action_label,result_label,initial,watch,marker_sha256)
+
+    def plan_study(self,vm,study_id,goal,operation,label,target_sha256):
+        from .study import plan
+        return plan(self,vm,study_id,goal,operation,label,target_sha256)
+
+    def study_result(self,vm,study_id,goal,operation,label,target_sha256,approval_sha256):
+        from .study import result
+        return result(self,vm,study_id,goal,operation,label,target_sha256,approval_sha256)
 
     def plan_checkbox(self, vm, experiment_id, label):
         from .controls import plan_checkbox

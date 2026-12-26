@@ -151,6 +151,20 @@ python -I operator/form.py <目标绝对路径> <SHA256> <新目录绝对路径>
 
 专属控制台流程在首个来宾探针前要求新日志连续观察到 Tools 握手线索至少 45 秒，仍使用原有 120 秒截止时间。重复读到相同标记不代表 RPC 已就绪；超时不自动重试。若开机后、常规 `-before` 之前中断，`diagnose` 会优先指出未确认或未绑定的 `-seat`、`-logon` 辅助回执。观察到超时不等于确定故障根因。
 
+### 从一项研究目标生成双阶段计划
+
+用户给出公开目标，例如“确认样机的 Preview 能否勾选并还原，别改其他选项”。接入 MCP 的模型负责理解语义，选择 `operation=disposable-checkbox`、`label=Preview` 和获准应用的 SHA-256，也可选择 `probe-field` 进行合成文字不提交验证。不能表达的目标应报告缺口，不要改写成最接近的已有操作。系统不把自然语言当成命令，也不自行判断公开名称是否安全。
+
+1. 调用 `plan_study`，研究号为 8～35 个符合编号规则的字符。检查 `conditions`、`assertion` 和两组 `requests`。这不是授权，不会写文件或访问来宾。每段目标含同一计划摘要，拼接后均须满足 512 字符上限。
+2. 操作者准备两份除 `experiment` 外相同的单目标邀请策略，编号分别是 `<研究号>-view` 和 `<研究号>-test`。按操作选择原生或 UIA 探查包，仅暂存 `-view`；独立审核运行器、应用、目标、公开标签、合成内容或可丢弃条件。目标文件是原始单行 UTF-8 无 BOM、无末尾换行。用以下本机命令预览（专属控制台另需显式校准与 HID 风险摘要同意）：
+
+```text
+python -I operator/study.py --discovery-config <源策略> --action-config <目的策略> --profile <配置> --goal-file <目标> --operation disposable-checkbox --label Preview --target-sha256 <应用摘要> --reviewed-sha256 <源归档摘要> --runner <复选框运行器> lab <研究号>
+```
+
+3. 比较计划和应用、两份策略、运行器及校准，保存 `approval_sha256`。它覆盖计划及合同摘要、两份策略指纹和内存等待参数；本机 `.approval` 记录不存目标明文，不是签名。批准整份预览后，仅一次追加 `--approve-study <approval_sha256>`。桥接器登记前置条件后顺序发两次邀请，不替模型提交。模型在对应邀请策略下依次以原样 `requests[0]` 和 `requests[1]` 调用 `pursue_goal`。必须先确认第一段已核验、操作者退休且第二份邀请可用；模型仍可拒绝或停止。每次邀请仅 120 秒。中断时只按原编号 `follow_goal` / `diagnose`，不可重启桥接器或重派。
+4. `study_result` 传原计划参数及完整审批摘要 `approval_sha256`，只有原目标、应用、条件、唯一候选、派生归档、读回、清理和关机等同时符合才出具关联结果。`reviewed_runner_report` 属于运行器证据，不证明无外部副作用；快照与恢复仍是单独流程。
+
 ### UIA 复选框的限定往返验证
 
 只用于已审核、可安全关闭、切换没有外部或持久副作用的程序。不得用于许可、保护开关、隐私、支付、安装选择或保存设置。`plan_checkbox` 从 `--discover-uia` 的完整结果中寻找唯一启用、支持 Toggle 的复选框，祖先只允许启用的窗口根、Group 与 Pane。仅传已知公开的无助记符显示名称。不读取来宾名称，`match=not_tested` 不表示已经匹配。

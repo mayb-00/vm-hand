@@ -16,6 +16,8 @@ def main():
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
                          'collect_results': ('vm', 'experiment_id'), 'export-results': ('vm', 'experiment_id'),
                          'experiment_report': ('vm', 'experiment_id'), 'installation_result': ('vm', 'experiment_id'), 'form_result': ('vm','experiment_id'), 'verify_restoration': ('vm','experiment_id','probe_id'), 'plan_field': ('vm', 'experiment_id', 'label'), 'plan_checkbox': ('vm', 'experiment_id', 'label'), 'diagnose': ('vm', 'experiment_id'),
+                         'plan_study': ('vm','study_id','goal','operation','label','target_sha256'),
+                         'study_result': ('vm','study_id','goal','operation','label','target_sha256','approval_sha256'),
                          'verify_adaptation': ('vm','experiment_id','goal','source_goal','contract_sha256'),
                          'deliver_goal': ('vm','experiment_id','goal'), 'pursue_goal': ('vm','experiment_id','goal'), 'follow_goal': ('vm','experiment_id','goal'),
                          'wait_experiment': ('vm', 'experiment_id'), 'experiment_status': ('vm', 'experiment_id'), 'run_experiment': ('vm', 'experiment_id'),

@@ -86,6 +86,19 @@ def server(engine):
                                marker_sha256=marker_sha256)
 
     @app.tool(annotations=read)
+    async def plan_study(vm: str, study_id: str, goal: str, operation: str, label: str, target_sha256: str) -> dict[str, Any]:
+        """Interpret one public goal as probe-field or disposable-checkbox. Draft only; two separate invitations."""
+        return await to_thread(engine.call,'plan_study',vm=vm,study_id=study_id,goal=goal,operation=operation,
+                               label=label,target_sha256=target_sha256)
+
+    @app.tool(annotations=read)
+    async def study_result(vm: str, study_id: str, goal: str, operation: str, label: str,
+                           target_sha256: str, approval_sha256: str) -> dict[str, Any]:
+        """Read-only verification of both retired study goals. Not proof of disk restoration."""
+        return await to_thread(engine.call,'study_result',vm=vm,study_id=study_id,goal=goal,operation=operation,
+                               label=label,target_sha256=target_sha256,approval_sha256=approval_sha256)
+
+    @app.tool(annotations=read)
     async def plan_checkbox(vm: str, experiment_id: str, label: str) -> dict[str, Any]:
         """Draft only: one reviewed UIA checkbox with a public label. No interaction or staging."""
         return await to_thread(engine.call, 'plan_checkbox', vm=vm, experiment_id=experiment_id, label=label)

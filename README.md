@@ -6,7 +6,7 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0.dev36 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0.dev37 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
 已在专属 Windows 11 来宾上验证[一次邀请冷启动并登录](docs/desktop.md)：从无人登录开始，经 Workstation 控制台提交一次专用账户密码，确认匹配账户解锁、Explorer 和普通权限输入桌面，再运行 Win32 + UIA 工作包，回收、清理、正常关机。仅限明确接受宿主可审计 HID 参数风险的独立实验账户；不改变 Windows 登录策略。可在不知道窗口标题、类名和控件 ID 的情况下，对已审核的独立 Win32 程序做[首次控件探查](docs/jobs.md)，再用结构摘要约束下一轮操作。
 
@@ -98,6 +98,8 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 | `follow_goal` | `vm, experiment_id, goal` | 断线重连、进度、异常和完成后取回完整报告；不重复派发 |
 | `installation_result` | `vm, experiment_id` | 只读核对[受限 MSI 安装与卸载试验](docs/jobs.md)的退出、产品证据及登记变化；不派发安装或清理 |
 | `plan_form` | `vm, target_sha256, input_label, action_label, result_label, initial, watch?, marker_sha256?` | 从公开标签生成 UTF-16 长度试验用例、独立预期、变化范围和异常策略，不执行 |
+| `plan_study` | `vm, study_id, goal, operation, label, target_sha256` | 模型把一项目标解释为受限操作，生成可审核的探查、验证两段计划，不申请或签发 |
+| `study_result` | `plan_study` 的参数及 `approval_sha256` | 按原始目标交叉核对两段实验证据和最终断言，不评价整盘恢复 |
 | `verify_adaptation` | `vm, experiment_id, goal, source_goal, contract_sha256` | 核对预登记、原目标探查、派生计划与后续合成输入回读 |
 | `verify_restoration` | `vm, experiment_id, probe_id` | 只读关联原实验的冷恢复和后续独立登录抽查，不能据此断言整盘一致 |
 | `form_result` | `vm, experiment_id` | 重新核对六次测量、登记变化和可选的文件摘要 |

@@ -68,6 +68,7 @@ class Cycle:
         self.record = engine.paths(vm, key)[0].with_suffix('.cycle')
         self.stop = self.record.with_suffix('.stop')
         self.linked_stops = ()
+        self.link_guard = None
         self.log = self.target.vmx.with_name('vmware.log')
 
     def guard(self, power):
@@ -153,6 +154,8 @@ class Cycle:
         return report
 
     def check_stop(self):
+        if self.link_guard is not None:
+            self.link_guard()
         require(not any(os.path.lexists(p) for p in (self.stop,*self.linked_stops)), 'operator_stop')
 
     @contextmanager
