@@ -9,7 +9,7 @@ import re
 import runpy
 import tomllib
 
-from vmhand import environment, workspace
+from vmhand import environment, workspace, controls
 from vmhand.engine import Engine
 from vmhand.experiment import INTERACTIVE, STEPS
 from vmhand.policy import Policy, Denied, _validated, checked_path, load, digest, require
@@ -67,6 +67,7 @@ def main():
     cli.add_argument('--accept-auditable-hid-profile-sha256')
     output = cli.add_mutually_exclusive_group(required=True)
     output.add_argument('--windows-environment', action='store_true')
+    output.add_argument('--discover-controls', action='store_true')
     output.add_argument('--expected-report-sha256')
     cli.add_argument('vm')
     cli.add_argument('experiment_id')
@@ -76,6 +77,8 @@ def main():
         expected = args.expected_report_sha256
         if args.windows_environment:
             expected = environment.CONTRACT
+        elif args.discover_controls:
+            expected = controls.CONTRACT
         else:
             require(re.fullmatch('[a-f0-9]{64}',expected), 'invalid_report_digest')
         engine = Engine(scoped(args.config,args.profile,args.vm,args.experiment_id,args.reviewed_sha256,

@@ -49,7 +49,11 @@ internal static class SurfaceCheck {
             Reject(delegate { using (new NativeSurface("../SurfaceDemo.exe",sha)) { } });
             using (var window=new NativeSurface("SurfaceDemo.exe",sha)) {
                 Reject(delegate { window.DescribeControls(); });
+#if SURFACE_FIXTURE
+                window.DiscoverWindow(5000);
+#else
                 window.WaitWindow("SurfaceDemo","Case converter",5000);
+#endif
                 try {
 #if SURFACE_UIA
                     string tree=window.DescribeAutomation();

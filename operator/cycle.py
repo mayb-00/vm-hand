@@ -10,7 +10,7 @@ import re
 import runpy
 import time
 
-from vmhand import queue, workspace, environment
+from vmhand import queue, workspace, environment, controls
 from vmhand.experiment import INTERACTIVE, STEPS as EXPERIMENT
 from vmhand.engine import Engine, append
 from vmhand.policy import BROKER_ACTIONS, Denied, TOKEN, checked_path, digest, load, require
@@ -58,6 +58,7 @@ class Cycle:
         self.target = engine.policy.target(vm)
         self.key, self.experiment, self.expected = key, experiment, expected
         require(not interactive or (experiment and len(key)<=40), 'interactive_scope')
+        require(expected != controls.CONTRACT or interactive, 'interactive_scope')
         self.interactive = interactive
         self.console = None
         steps = INTERACTIVE if interactive else EXPERIMENT if experiment else STEPS
@@ -131,6 +132,8 @@ class Cycle:
         require(report['verified'] and report['exit_code'] == 0, 'unexpected_report')
         if self.expected == environment.CONTRACT:
             environment.verified(self.engine,self.vm,self.key,report)
+        elif self.expected == controls.CONTRACT:
+            controls.verified(self.engine,self.vm,self.key,report)
         else:
             require(report['report_sha256'] == self.expected, 'unexpected_report')
         return report
@@ -153,7 +156,7 @@ class Cycle:
 
     def offer(self, issue, approved):
         require(self.experiment and isinstance(self.expected, str) and
-                (self.expected == environment.CONTRACT or re.fullmatch('[0-9a-f]{64}', self.expected)),
+                (self.expected in (environment.CONTRACT,controls.CONTRACT) or re.fullmatch('[0-9a-f]{64}', self.expected)),
                 'explicit_approval_required')
         plan = self.preview()
         require(approved == plan['sha256'], 'explicit_approval_required')
@@ -177,7 +180,7 @@ class Cycle:
         plan = self.preview()
         if self.experiment:
             require(approved == plan['sha256'] and isinstance(self.expected, str) and
-                    (self.expected == environment.CONTRACT or re.fullmatch('[a-f0-9]{64}', self.expected)),
+                    (self.expected in (environment.CONTRACT,controls.CONTRACT) or re.fullmatch('[a-f0-9]{64}', self.expected)),
                     'explicit_approval_required')
         else:
             require(approved is None and self.expected is None, 'cycle_scope')
@@ -231,10 +234,12 @@ class Cycle:
                     try:
                         report = self.verify_output()
                     except Denied as exc:
-                        if str(exc) == 'unexpected_report' and self.expected != environment.CONTRACT:
+                        if str(exc) == 'unexpected_report' and self.expected not in (environment.CONTRACT,controls.CONTRACT):
                             append(stream, dict(stage='output_mismatch', request_id=key))
                         raise
                     stage = 'environment_verified' if self.expected == environment.CONTRACT else 'output_verified'
+                    if self.expected==controls.CONTRACT:
+                        stage='controls_verified'
                     append(stream, dict(stage=stage, report=report))
             audit = e.reconcile(vm, self.ids)
             require(audit['status'] == 'receipts_verified' and e.inspect(vm)['power'] == 'off', 'review_state')
@@ -244,6 +249,8 @@ class Cycle:
                 if self.expected == environment.CONTRACT:
                     audit.update(contract=environment.CONTRACT,
                                  environment=environment.verified(e,vm,self.key,report))
+                elif self.expected==controls.CONTRACT:
+                    audit.update(contract=controls.CONTRACT,controls=controls.verified(e,vm,self.key,report))
             append(stream, dict(stage='complete'))
             return audit
 
@@ -262,6 +269,7 @@ def main():
     validation.add_argument('--expected-report-sha256', type=lambda s: s if re.fullmatch('[a-f0-9]{64}',s)
                             else parser.error('Expected lowercase SHA-256'))
     validation.add_argument('--windows-environment',action='store_true')
+    validation.add_argument('--discover-controls',dest='expected_report_sha256',action='store_const',const=controls.CONTRACT)
     args = parser.parse_args()
     try:
         require(os.name == 'nt', 'windows_required')

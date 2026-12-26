@@ -139,6 +139,23 @@ class ExperimentReview(TestCase):
         result=self.review(rows)
         self.assertEqual(result['verified_steps'],10)
         self.assertTrue(result['input_desktop_verified'])
+        from vmhand import controls
+        from hashlib import sha256
+        self.e.policy.state=self.path.parent
+        self.e.policy.target.return_value.name='lab'
+        raw=b'VHC1\n1 0 12 button 1 0\n'
+        path=self.path.with_suffix('.report')
+        path.write_bytes(raw)
+        header['expected_report']=controls.CONTRACT
+        report.update(report_bytes=len(raw),report_sha256=sha256(raw).hexdigest())
+        with self.assertRaises(Denied):
+            self.review(rows)
+        rows[8]['stage']='controls_verified'
+        self.assertEqual(self.review(rows)['controls'][0]['control_id'],12)
+        path.write_bytes(raw.replace(b'12',b'13'))
+        with self.assertRaisesRegex(Denied,'report_mismatch'):
+            self.review(rows)
+        path.write_bytes(raw)
         with self.assertRaises(Denied):
             self.review(rows[:4]+rows[5:])
         for state in ('no_user','locked','unknown'):

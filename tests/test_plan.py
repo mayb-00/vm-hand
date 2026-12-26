@@ -49,9 +49,11 @@ class Check {
         csc = Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
         subprocess.run([csc,'/nologo','/platform:x64','/out:'+str(checker),source],check=True,timeout=30)
         valid = FIRST+ACTIONS+LAST
-        accepted = [valid,valid.replace('\n','\r\n'),FIRST+LAST,FIRST+CAPTURE*9+LAST,
+        pinned = 'projection\tTarget.exe\t'+'a'*64+'\t'+'b'*64+'\n'
+        accepted = [pinned+LAST,valid,valid.replace('\n','\r\n'),FIRST+LAST,FIRST+CAPTURE*9+LAST,
                     FIRST+LAST+CAPTURE+ACTIONS+LAST]
-        rejected = [FIRST,FIRST+LAST.rstrip(),FIRST+ACTIONS*6+LAST,FIRST+ACTIONS,
+        rejected = [pinned.replace('Target.exe','Else.exe')+LAST,pinned.replace('b'*64,'b'*63)+LAST,
+                    FIRST,FIRST+LAST.rstrip(),FIRST+ACTIONS*6+LAST,FIRST+ACTIONS,
                     FIRST+'exec\t1\tNot supported\n'+LAST,FIRST+LAST.replace('104','0104'),
                     FIRST+LAST.replace('104','65536'),valid.replace('109\t1','109\t64'),
                     valid.replace('109\t1','109\t01'),valid.replace('Plain','X\tY'),
@@ -83,6 +85,8 @@ namespace VmHand.Sdk {
         string label;
         public NativeSurface(string exe,string hash) { File.WriteAllText("launched",exe); }
         public void WaitWindow(string name,string title,int ms) {}
+        public void DiscoverWindow(int ms) {}
+        public string DescribeControls() { return "1 0 104 label 1 0\\n"; }
         public void FillEmpty(int id,string text) {}
         public void Choose(int id,int index,string text) {}
         public void Select(int id,string text) {}
@@ -97,7 +101,12 @@ namespace VmHand.Sdk {
         source = Path(__file__).resolve().parents[1]/'guest/SurfacePlan.cs'
         csc = Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
         subprocess.run([csc,'/nologo','/out:'+str(runner),source,stub],check=True,timeout=30)
+        from hashlib import sha256
+        digest=sha256(b'VHC1\n1 0 104 label 1 0\n').hexdigest()
+        first='projection\tTarget.exe\t'+'a'*64+'\t'
         for n,(rows,launched,expected) in enumerate([
+                (first+digest+'\n'+LAST,True,'Done\n'),
+                (first+'b'*64+'\n'+LAST,True,None),
                 (ACTIONS+CAPTURE,False,None),
                 (ACTIONS+'capture\t105\tReady\n'+LAST,True,None),
                 ('expect\t104\tReady\n'+LAST,True,'Done\n'),
@@ -105,7 +114,7 @@ namespace VmHand.Sdk {
             with self.subTest(rows=rows):
                 work = folder/str(n)
                 work.mkdir()
-                (work/'surface.tsv').write_bytes((FIRST+rows).encode('utf8'))
+                (work/'surface.tsv').write_bytes((rows if rows.startswith('projection\t') else FIRST+rows).encode('utf8'))
                 proc = subprocess.run([runner],cwd=work,timeout=10)
                 self.assertEqual((work/'launched').exists(),launched)
                 self.assertEqual(proc.returncode,7 if expected is None else 0)

@@ -61,7 +61,10 @@ static class SurfacePlan {
                 }
             }
             if (i==0) {
-                Check(row.Length==5 && row[0]=="window" && Regex.IsMatch(row[2],@"\A[0-9a-f]{64}\z"));
+                Check((row.Length==5 && row[0]=="window") ||
+                      (row.Length==4 && row[0]=="projection" && row[1]=="Target.exe" &&
+                       Regex.IsMatch(row[3],@"\A[0-9a-f]{64}\z")));
+                Check(Regex.IsMatch(row[2],@"\A[0-9a-f]{64}\z"));
                 CheckExe(row[1]);
                 plan.Window=row;
                 continue;
@@ -94,7 +97,15 @@ static class SurfacePlan {
             var plan=Parse("surface.tsv");var head=plan.Window;
             var result=new StringBuilder();
             using (var app=new NativeSurface(head[1],head[2])) {
-                app.WaitWindow(head[3],head[4],WindowWaitMs);
+                if (head[0]=="projection") {
+                    app.DiscoverWindow(WindowWaitMs);
+                    var description=app.DescribeControls();
+                    Check(description.Length>0 && description==app.DescribeControls());
+                    using (var hash=System.Security.Cryptography.SHA256.Create()) {
+                        var digest=hash.ComputeHash(Encoding.ASCII.GetBytes("VHC1\n"+description));
+                        Check(BitConverter.ToString(digest).Replace("-","").ToLowerInvariant()==head[3]);
+                    }
+                } else app.WaitWindow(head[3],head[4],WindowWaitMs);
                 // On identity loss, never attempt a fallback close or input.
                 foreach (var step in plan.Steps) {
                     switch(step.Kind) {

@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from . import workspace, environment
+from . import workspace, environment, controls
 from .policy import TOKEN, Denied, checked_path, require
 
 STEPS = (('desktop_start', '-boot'), ('tools_session', '-before'), ('tools_inventory', '-session'),
@@ -44,7 +44,8 @@ def inspect(engine, vm, key):
     ids = [key + suffix for _, suffix in steps]
     meta, sha = workspace.verify(engine.policy, target, key)
     expected = rows[0].get('expected_report')
-    measured = expected == environment.CONTRACT
+    require(expected != controls.CONTRACT or interactive,'invalid_experiment')
+    measured = expected in (environment.CONTRACT,controls.CONTRACT)
     require(measured or (isinstance(expected, str) and re.fullmatch('[0-9a-f]{64}', expected)), 'invalid_experiment')
     equal(rows.pop(0), dict(stage='reserved', vm=vm, actions=[a for a, _ in steps], request_ids=ids,
                             dispatched=False, files=meta['files'], archive_bytes=meta['archive_bytes'],
@@ -99,9 +100,13 @@ def inspect(engine, vm, key):
                 break
             report = engine.job_result(vm, request)
             stage = 'environment_verified' if measured else 'output_verified'
+            if expected==controls.CONTRACT:
+                stage='controls_verified'
             equal(rows.pop(0), dict(stage=stage, report=dict(report, held=False)))
             require(report['exit_code'] == 0, 'unexpected_report')
-            if measured:
+            if expected==controls.CONTRACT:
+                result.update(contract=expected, controls=controls.verified(engine,vm,key,report))
+            elif measured:
                 result.update(contract=expected, environment=environment.verified(engine,vm,key,report))
             else:
                 require(report['report_sha256'] == expected, 'unexpected_report')

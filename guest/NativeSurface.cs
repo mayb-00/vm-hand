@@ -121,6 +121,30 @@ namespace VmHand.Sdk {
             Check(wins.Count==1 && wins[0]==root && Class(root)==rootClass && GetWindow(root,4)==Zero &&
                 IsWindowEnabled(root) && GetLastActivePopup(root)==root && Text(root)==rootTitle);
         }
+        // Discovery is limited to the launched process. Never publish window identity.
+        public void DiscoverWindow(int timeoutMs) {
+            Check(root==Zero && timeoutMs>=1 && timeoutMs<=10000);
+            var clock=Stopwatch.StartNew();IntPtr candidate=Zero;
+            string cls=null,title=null;long since=0;
+            do {
+                var wins=Windows(Zero);Check(wins.Count<=1);
+                if (wins.Count==1 && GetWindow(wins[0],4)==Zero && IsWindowEnabled(wins[0]) &&
+                    GetLastActivePopup(wins[0])==wins[0]) {
+                    IntPtr h=wins[0];string c=Class(h);
+                    Check(c.IndexOf("edit",StringComparison.OrdinalIgnoreCase)<0 && (GetWindowLong(h,-16)&0x40000000)==0);
+                    string t=Text(h);
+                    if (candidate!=h || cls!=c || title!=t) {
+                        candidate=h;cls=c;title=t;since=clock.ElapsedMilliseconds;
+                    } else if (clock.ElapsedMilliseconds-since>=600) {
+                        root=h;rootClass=cls;rootTitle=title;
+                        try { Guard();Check(clock.ElapsedMilliseconds<timeoutMs);return; }
+                        catch { root=Zero;rootClass=null;rootTitle=null;throw; }
+                    }
+                } else candidate=Zero;
+                Thread.Sleep(80);
+            } while (clock.ElapsedMilliseconds<timeoutMs);
+            throw new TimeoutException();
+        }
         public void WaitWindow(string cls,string title,int timeoutMs) {
             Check(root==Zero && cls.Length>0 && title.Length>0 && timeoutMs>=1 && timeoutMs<=10000);
             var clock=Stopwatch.StartNew();
