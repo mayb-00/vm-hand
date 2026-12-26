@@ -31,7 +31,7 @@ def contract(engine, vm, source, key, label, runner, goal, console_digest, profi
     queue.paths(engine,vm,source)
     queue.paths(engine,vm,key)
     controls.validate_label(label)
-    if operation==adaptation.GROUP:
+    if operation in (adaptation.GROUP,adaptation.LAYOUT):
         controls.group_labels(label)
     _, source_digest = workspace.verify(policy,target,source)
     original = bounded(workspace.paths(policy,target,source)[0])
@@ -53,7 +53,8 @@ def permit_path(engine,record):
 
 def check_fresh(engine,alias,key):
     target=engine.policy.target(alias)
-    blocked = [*queue.paths(engine,alias,key),*workspace.report_paths(engine.policy,target,key),
+    blocked = [engine.paths(alias,key)[0].with_suffix('.declined'),
+               *queue.paths(engine,alias,key),*workspace.report_paths(engine.policy,target,key),
                workspace.paths(engine.policy,target,key)[2]]
     for suffix in {s for _,s in INTERACTIVE+STEPS}|{'-seat','-logon','-signin'}:
         path = engine.paths(alias,key+suffix)[0]

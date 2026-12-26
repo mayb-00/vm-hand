@@ -88,6 +88,21 @@ class AutomationReports(TestCase):
         self.assertNotIn('Preview',str(options))
         self.assertNotIn('VHT',str(options))
         self.assertFalse(options['dispatched'] or options['retry_authorized'])
+        proof['summary_sha256']='d'*64
+        def choose():return adaptation.recipe(e,'lab','survey01','Paper::Preview',adaptation.LAYOUT)
+        chosen,extra,route=choose()
+        self.assertEqual(route['chosen_route'],adaptation.GROUP)
+        self.assertTrue(extra[-1][1].startswith(b'VHT2\t'))
+        original=status['automation']
+        flat=[rows[0],dict(rows[2],index=1,parent=0)]
+        status['automation']=flat
+        self.assertEqual(choose()[2]['chosen_route'],adaptation.CHECKBOX)
+        self.assertTrue(choose()[1][-1][1].endswith(b'\t1\tPreview\n'))
+        for bad in (flat[:1],flat+[dict(flat[1],index=2)],rows+[dict(flat[1],index=3)],
+                    flat+[dict(rows[1],index=2,enabled=False)]):
+            status['automation']=bad
+            with self.assertRaisesRegex(Denied,'no_safe_layout'):choose()
+        status['automation']=original
         grouped,files,selection=adaptation.recipe(e,'lab','survey01','Paper::Preview',adaptation.GROUP)
         self.assertEqual(selection['candidate_pairs'],[[1,2],[3,4]])
         self.assertEqual(grouped['match'],'not_tested')

@@ -5,7 +5,7 @@ import json
 from zipfile import ZipFile, ZIP_STORED
 
 from . import controls, mission, workspace
-from .policy import checked_path, require
+from .policy import Denied, checked_path, require
 
 
 def canonical(record):
@@ -27,11 +27,12 @@ FIELD = 'probe-field'
 ROUNDTRIP = 'field-roundtrip'
 CHECKBOX = 'disposable-checkbox'
 GROUP = 'disposable-group-checkbox'
-TOGGLES = (CHECKBOX,GROUP)
+LAYOUT = 'disposable-layout-checkbox'
+TOGGLES = (CHECKBOX,GROUP,LAYOUT)
 
 
 def assertion(operation):
-    return {ROUNDTRIP:'field_empty_restored',GROUP:'group_checkbox_off_on_off',CHECKBOX:'checkbox_off_on_off',FIELD:'synthetic_field_readback'}[operation]
+    return {LAYOUT:'layout_checkbox_off_on_off',ROUNDTRIP:'field_empty_restored',GROUP:'group_checkbox_off_on_off',CHECKBOX:'checkbox_off_on_off',FIELD:'synthetic_field_readback'}[operation]
 
 
 def terms(operation):
@@ -42,6 +43,11 @@ def terms(operation):
                     required_review=['public_static_captions','safe_to_clear','input_notification_effects_reviewed',
                                      'no_automatic_external_effects',
                                      'synthetic_may_remain_on_failure'])
+    if operation==LAYOUT:
+        return dict(schema='vmhand-layout-checkbox-contract-1',operation=operation,
+                    selection='exclusive-projected-layout',disposable_target=True,
+                    approved_equivalents=['no-groups-unique-checkbox','all-candidates-grouped-exact-group'],
+                    transition='off-on-off',max_toggles=2)
     if operation==GROUP:
         return dict(schema='vmhand-group-checkbox-contract-1',operation=operation,
                     selection='unique-enabled-named-group-and-checkbox',disposable_target=True,
@@ -53,9 +59,41 @@ def terms(operation):
     return dict(schema='vmhand-field-contract-1',operation=operation,selection='one-empty-labeled-edit')
 
 
+class NoSafeLayout(Denied):
+    """Private decision context. Only a fixed reason is exposed by the error boundary."""
+    def __init__(self,proof,reason):
+        super().__init__('no_safe_layout')
+        self.decision=(proof['summary_sha256'],proof['experiment']['report_sha256'],reason)
+
+
+def layout(nodes):
+    """Choose before any action. A mixed or incomplete projection never permits a fallback."""
+    plain=controls.checkbox_candidates(nodes,False)
+    pairs=controls.checkbox_candidates(nodes,True)
+    grouped=any(n['type_id']==50026 for n in nodes)
+    if not plain:
+        return 'no_eligible_checkbox'
+    if grouped:
+        return GROUP if len(pairs)==len(plain) else 'mixed_group_scope'
+    return CHECKBOX if len(plain)==1 else 'ambiguous_flat_layout'
+
+
 def recipe(engine,vm,source,label,operation):
     """The operation comes only from the reviewed contract, never the observed UI."""
     terms(operation)
+    if operation==LAYOUT:
+        _,plain=controls.group_labels(label)
+        proof=engine.experiment_report(vm,source)
+        status=proof['experiment']
+        require(not proof['review_required'] and status.get('contract')==controls.AUTOMATION and
+                status.get('execution')=='interactive','verified_discovery_required')
+        route=layout(status['automation'])
+        if route not in (CHECKBOX,GROUP):
+            raise NoSafeLayout(proof,route)
+        draft,files,selection=recipe(engine,vm,source,label if route==GROUP else plain,route)
+        require(draft['projection_sha256']==status['report_sha256'] and
+                engine.experiment_report(vm,source)==proof,'ledger_changed')
+        return draft,files,dict(**selection,chosen_route=route)
     if operation in TOGGLES:
         draft=controls.plan_checkbox(engine,vm,source,label,grouped=operation==GROUP)
         files=[('approved.sha256',draft['target_sha256'].encode('ascii')),
@@ -115,7 +153,8 @@ def collect(engine,vm,key,goal,source_goal,approved):
     receipt=dict(contract_sha256=approved,derived_sha256=sha(canonical(info)),
                  source_summary=info['discovery_summary'],archive_sha256=digest)
     require(read(path.with_suffix('.adapt'),1024)==canonical(receipt)+b'\n','adaptation_mismatch')
-    return dict(**receipt,vm=vm,source=source,experiment_id=key,summary_sha256=after['report']['summary_sha256'],
+    decision=dict(chosen_route=selection['chosen_route'],projection_sha256=draft['projection_sha256']) if operation==LAYOUT else {}
+    return dict(**receipt,**decision,vm=vm,source=source,experiment_id=key,summary_sha256=after['report']['summary_sha256'],
                 target_sha256=record['target_sha256'],operation=assertion(operation),
                 evidence='reviewed_runner_report',dispatched=False,retry_authorized=False)
 

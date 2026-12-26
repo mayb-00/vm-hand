@@ -71,13 +71,19 @@ def run(args):
     raw_approval=adaptation.canonical(material)
     approval=adaptation.sha(raw_approval)
     marker=reader.paths(vm,key)[0].with_suffix('.approval')
-    require(not os.path.lexists(marker),'workspace_conflict')
+    declined=marker.with_suffix('.declined')
+    require(not os.path.lexists(marker) and not os.path.lexists(declined),'workspace_conflict')
+    layout_ack=getattr(args,'accept_equivalent_layouts',None)
+    if args.approve_study is None or args.operation!=adaptation.LAYOUT:
+        require(layout_ack is None,'unexpected_layout_review')
     field_ack=getattr(args,'accept_public_field_review',None)
     if args.approve_study is None or args.operation!=adaptation.ROUNDTRIP:
         require(field_ack is None,'unexpected_field_review')
     if args.approve_study is None:
         return dict(**review,approval_sha256=approval)
     require(args.approve_study==approval,'approval_mismatch')
+    if args.operation==adaptation.LAYOUT:
+        require(layout_ack==approval,'explicit_layout_review_required')
     if args.operation==adaptation.ROUNDTRIP:
         require(field_ack==approval,'explicit_field_review_required')
     issue=component('issue')['issue']
@@ -88,6 +94,7 @@ def run(args):
         stream.write(raw_approval+b'\n');stream.flush();os.fsync(stream.fileno())
     def guard():
         left.current();right.current()
+        require(not os.path.lexists(declined),'workspace_conflict')
         require(adaptation.read(marker,1024)==raw_approval+b'\n','approval_mismatch')
         require(not any(os.path.lexists(queue.paths(reader,vm,task)[2]) for task in (source,key)),'operator_stop')
     discovery.link_guard=guard
@@ -95,13 +102,28 @@ def run(args):
     discovery.offer(issue,record['source_archive'],goal_sha=mission.fingerprint(first['goal']))
     # This is the sole continuation. Any failure leaves the precommit in place.
     left.current();right.current()
-    adapt['await_source'](reader,record,contract,first['goal'],30)
-    prepared=adapt['derive'](reader,record,contract,args.runner,last['goal'],args.profile,first['goal'])
+    original=adapt['await_source'](reader,record,contract,first['goal'],30)
+    guard()
+    try:
+        prepared=adapt['derive'](reader,record,contract,args.runner,last['goal'],args.profile,first['goal'])
+    except adaptation.NoSafeLayout as exc:
+        if args.operation!=adaptation.LAYOUT:
+            raise
+        guard()
+        refusal=study.declined_layout(reader,plan,approval)
+        require(refusal['source_summary']==original and
+                exc.decision==(original,refusal['projection_sha256'],refusal['reason']) and
+                study.declined_layout(reader,plan,approval)==refusal,'ledger_changed')
+        guard()
+        with declined.open('xb') as stream:
+            stream.write(adaptation.canonical(refusal)+b'\n');stream.flush();os.fsync(stream.fileno())
+        return study.result(reader,*fields,approval)
     info=prepared[0]
+    require(info['discovery_summary']==original,'ledger_changed')
     action=controller(args.action_config,key,info['archive_sha256'],info['expected_report_sha256'],launch['private_scope'])
     action.linked_stops=(queue.paths(reader,vm,source)[2],)
     action.check_stop()
-    left.current();right.current()
+    guard()
     adapt['stage'](reader,prepared,info['approval_sha256'],record)
     action.link_guard=guard
     guard()
@@ -120,6 +142,8 @@ def main():
     cli.add_argument('--accept-auditable-hid-profile-sha256')
     cli.add_argument('--cold-memory-wait',type=int)
     cli.add_argument('--approve-study')
+    cli.add_argument('--accept-equivalent-layouts',metavar='APPROVAL_SHA256',
+                     help='Confirm both exact grouped and ungrouped label routes are equivalent for this disposable target.')
     cli.add_argument('--accept-public-field-review',metavar='APPROVAL_SHA256',
                      help='Confirm public static captions, safe clearing, reviewed EN_UPDATE/EN_CHANGE notifications on both write and clear, no automatic external effects and possible residue on failure.')
     cli.add_argument('vm')

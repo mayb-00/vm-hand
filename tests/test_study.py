@@ -86,6 +86,75 @@ class Studies(TestCase):
                     study.result(self.e,*self.fields,approval)
             with self.assertRaises(Denied):study.envelope(checksum,contract,'d'*64,'c'*64,True)
 
+    def test_unsafe_to_unsafe_drift_never_seals_a_different_decision(self):
+        self.check_refusal(drift=True)
+
+    def test_layout_refusal_is_explicit_recomputed_and_never_invites_action(self):
+        self.check_refusal(drift=False)
+
+    def check_refusal(self,drift):
+        from vmhand import queue,controls
+        run=bridge['run'];real=bridge['component'];job=Mock()
+        def factory(config,profile,*args,**kwargs):
+            return SimpleNamespace(fingerprint=load(config).fingerprint,profile_hash=adaptation.sha(profile.read_bytes()),
+                                   target=load(config).target)
+        def parts(name):
+            if name=='launch':return dict(scoped=factory)
+            if name=='cycle':return dict(Cycle=Mock(return_value=job))
+            if name=='issue':return dict(issue=Mock())
+            return real(name)
+        fields=(*self.fields[:3],adaptation.LAYOUT,'Paper::Preview',self.fields[-1])
+        self.args.operation,self.args.label=fields[3:5]
+        nodes=controls.decode_uia(b'VHU1\n0 -1 50032 1 0 0 0 0\n1 0 50002 1 0 0 1 0\n2 0 50002 1 0 0 1 0\n')
+        proof=dict(review_required=False,summary_sha256='b'*64,archive_sha256=self.args.reviewed_sha256,
+                   experiment=dict(contract=controls.AUTOMATION,execution='interactive',automation=nodes,report_sha256='d'*64))
+        source=dict(next_step='deliver',status='verified',operator_retired=True,mode='interactive',report=proof)
+        retired=queue.paths(self.e,'lab','paired01-view')[4]
+        job.offer.side_effect=lambda *a,**kw:retired.touch()
+        with patch.dict(run.__globals__,component=parts),patch('vmhand.watch.Listener'),\
+                patch('vmhand.mission.follow',return_value=source),patch.object(Engine,'experiment_report',return_value=proof):
+            preview=run(self.args)
+            approval=self.args.approve_study=self.args.accept_equivalent_layouts=preview['approval_sha256']
+            if drift:
+                original=adaptation.recipe
+                def changed(*args,**kwargs):
+                    try:return original(*args,**kwargs)
+                    except adaptation.NoSafeLayout:
+                        del nodes[1:]
+                        proof['experiment']['report_sha256']='e'*64
+                        raise
+                with patch.object(adaptation,'recipe',side_effect=changed),self.assertRaisesRegex(Denied,'ledger_changed'):
+                    run(self.args)
+                job.offer.assert_called_once()
+                path=self.e.paths('lab','paired01-test')[0]
+                self.assertFalse(any(path.with_suffix(ext).exists() for ext in ('.declined','.offer','.input.zip')))
+                return
+            answer=run(self.args)
+            self.assertEqual(answer['status'],'partial')
+            self.assertEqual(answer['reason'],'ambiguous_flat_layout')
+            self.assertTrue(answer['review_required'])
+            self.assertFalse(answer['action_dispatched'] or answer['retry_authorized'])
+            job.offer.assert_called_once()
+            path=self.e.paths('lab','paired01-test')[0]
+            declined=path.with_suffix('.declined');raw=declined.read_bytes()
+            self.assertFalse(path.with_suffix('.offer').exists() or path.with_suffix('.input.zip').exists())
+            def verify():return study.result(self.e,*fields,approval)
+            self.assertEqual(verify(),answer)
+            with self.assertRaises(Denied):run(self.args)
+            job.offer.assert_called_once()
+            for name in ('paired01-test-boot.jsonl','paired01-test.input.adapt','paired01-test.offer',
+                         'paired01-test.input.zip.part','paired01-view.stop'):
+                conflict=path.parent/('lab.'+name);conflict.touch()
+                with self.assertRaises(Denied):verify()
+                conflict.unlink()
+            nodes.pop()
+            with self.assertRaisesRegex(Denied,'invalid_layout_decline'):verify()
+            nodes.append(dict(nodes[1],index=2))
+            declined.write_bytes(raw.replace(b'partial',b'success'))
+            with self.assertRaises(Denied):verify()
+            declined.unlink()
+            with self.assertRaises((Denied,KeyError,FileNotFoundError)):verify()
+
     def test_no_offer_in_preview_no_retry_on_source_crash(self):
         run=bridge['run'];real=bridge['component'];job=Mock()
         def factory(config,profile,*args,**kwargs):
@@ -103,6 +172,17 @@ class Studies(TestCase):
             old=run(self.args)
             self.args.approve_study=self.args.accept_public_field_review=old['approval_sha256']
             with self.assertRaisesRegex(Denied,'unexpected_field_review'):run(self.args)
+            self.args.operation=adaptation.LAYOUT
+            self.args.approve_study=self.args.accept_public_field_review=None
+            self.args.label='Paper::Preview'
+            layout=run(self.args)
+            self.assertEqual(len(layout['contract']['approved_equivalents']),2)
+            self.args.approve_study=layout['approval_sha256']
+            for stale in (None,old['approval_sha256']):
+                self.args.accept_equivalent_layouts=stale
+                with self.assertRaisesRegex(Denied,'explicit_layout_review_required'):run(self.args)
+            self.args.accept_equivalent_layouts=None
+            self.args.label='Preview'
             self.args.operation=adaptation.ROUNDTRIP
             self.args.approve_study=self.args.accept_public_field_review=None
             review=run(self.args)
