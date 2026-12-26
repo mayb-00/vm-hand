@@ -126,6 +126,11 @@ def server(engine):
         return await to_thread(engine.call, 'job_result', vm=vm, request_id=request_id, cross_check=cross_check)
 
     @app.tool(annotations=read)
+    async def deliver_goal(vm: str, experiment_id: str, goal: str, probe_id: str | None = None, expected_marker: str | None = None) -> dict[str, Any]:
+        """Verify output contract. For form assertions pass independent expected_marker digest or '-' if unwatched. Optional probe requires a digest."""
+        return await to_thread(engine.call,'deliver_goal',vm=vm,experiment_id=experiment_id,goal=goal,probe_id=probe_id,expected_marker=expected_marker)
+
+    @app.tool(annotations=read)
     async def follow_goal(vm: str, experiment_id: str, goal: str) -> dict[str, Any]:
         """Observe an exact previously approved public goal. After disconnect use this, never resubmit."""
         return await to_thread(engine.call,'follow_goal',vm=vm,experiment_id=experiment_id,goal=goal)

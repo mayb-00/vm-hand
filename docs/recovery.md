@@ -21,7 +21,7 @@
 python -I operator/finish.py --config <策略> --profile <本机专属配置> lab project01 anchor01
 ```
 
-默认只复核。执行须在原命令上同时追加 `--collected-report-sha256 <已回收报告摘要> --discard-current-changes`。它复核已完成的九步 `experiment_status`，创建新的 `project01-save` 冷救援子节点，然后用独立的 `project01-return` 恢复请求回到原锚点。恢复前后再次核对报告与全部冷快照文件摘要（每个上限 8 MiB，不能用于含内存快照的树）。原有分支和新增救援都保留，不删除或合并。`.finish` 存在时拒绝再次执行。只支持完全独占、无并发操作者的环境。`cold_verified` 只确认冷态，下一次实际启动和来宾测试另行记账；不能把冷快照元数据当作整块虚拟磁盘的一致性证明。
+默认只复核。执行须在原命令上同时追加 `--collected-report-sha256 <已回收报告摘要> --discard-current-changes`。它复核已完成的九步批处理或十步交互式 `experiment_status`，创建新的 `project01-save` 冷救援子节点，然后用独立的 `project01-return` 恢复请求回到原锚点。恢复前后再次核对报告与全部冷快照文件摘要（每个上限 8 MiB，不能用于含内存快照的树）。原有分支和新增救援都保留，不删除或合并。`.finish` 存在时拒绝再次执行。只支持完全独占、无并发操作者的环境。`cold_verified` 只确认冷态，下一次实际启动和来宾测试另行记账；不能把冷快照元数据当作整块虚拟磁盘的一致性证明。
 
 ## 独立登录后复核实验文件
 

@@ -49,6 +49,28 @@ def decode(raw):
                 marker_sha256=None if lines[7]=='-' else lines[7],registry_name_changes=changes)
 
 
+def reviewed_target(engine,vm,key):
+    from . import workspace
+    import io,zipfile
+    target=engine.policy.target(vm)
+    _,digest=workspace.verify(engine.policy,target,key,returned=True)
+    path=workspace.paths(engine.policy,target,key)[0]
+    with checked_path(str(path)).open('rb') as data:
+        blob=data.read(workspace.LIMIT+1)
+    require(len(blob)<=workspace.LIMIT and hashlib.sha256(blob).hexdigest()==digest,'workspace_mismatch')
+    with zipfile.ZipFile(io.BytesIO(blob)) as bundle:
+        require(sorted(bundle.namelist())==['Experiment.exe','Target.exe','form.tsv'] and
+                all(f.compress_type==zipfile.ZIP_STORED and 0<f.file_size==f.compress_size<=len(blob)
+                    and f.orig_filename==f.filename and not f.flag_bits&1 for f in bundle.infolist()) and
+                bundle.getinfo('form.tsv').file_size<=2048,'invalid_form_package')
+        line=bundle.read('form.tsv').decode('utf8')
+        fields=line[:-1].split('\t')
+        require(len(fields)==6 and line.endswith('\n') and fields[0]==hashlib.sha256(bundle.read('Target.exe')).hexdigest(),
+                'invalid_form_package')
+        plan(*fields,marker_sha256='-' if fields[-1]=='-' else '0'*64)
+        return fields[0],fields[-1]!='-'
+
+
 def result(engine,vm,key):
     from .workspace import report_paths
     status=engine.experiment_status(vm,key)
@@ -62,7 +84,9 @@ def result(engine,vm,key):
     require(proof['verified'] and len(raw)==proof['report_bytes']==status['report_bytes'] and
             sha==proof['report_sha256']==status['report_sha256'],'report_mismatch')
     evidence=decode(raw)
+    target,watched=reviewed_target(engine,vm,key)
     require(engine.experiment_status(vm,key)==status and engine.job_result(vm,key+'-run')==proof,'ledger_changed')
-    return dict(**evidence,source='guest_collector',report_sha256=sha,dispatched=False,retry_authorized=False,
-                review_required=not evidence['all_cases_matched'] or status['status']!='verified' or
+    return dict(**evidence,source='guest_collector',target_sha256=target,marker_requested=watched,
+                report_sha256=sha,dispatched=False,retry_authorized=False,
+                review_required=watched!=bool(evidence['marker_sha256']) or not evidence['all_cases_matched'] or status['status']!='verified' or
                 status['stop_requested'] or proof['held'] or any(any(v.values()) for v in evidence['registry_name_changes'].values()))
