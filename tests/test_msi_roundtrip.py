@@ -44,6 +44,17 @@ class MsiTests(unittest.TestCase):
                     EXTENDED.replace(b'VHM2',b'VHM1'),ROUNDTRIP.replace(b'VHM1',b'VHM2')):
             with self.assertRaises(Denied):decode_roundtrip(bad)
 
+    def test_installed_use_requires_verified_business_output_and_empty_job(self):
+        from vmhand.installation import use_contract
+        raw=use_contract('a'*64)
+        self.assertEqual(decode_roundtrip(raw)['use']['job_total'],1)
+        self.assertEqual(decode_roundtrip(b'VHM3 review 3 0 -1\n')['outcome'],'review')
+        for bad in (b'VHM3 review 5 0 0'+raw[-72:],raw.replace(b'VHM3',b'VHM2'),raw[:-1],raw+b'\n',raw[:-72]+b' 0 1 1 '+raw[-65:],
+                    raw.replace(b'a'*64,b'A'*64),EXTENDED.replace(b'VHM2',b'VHM3')):
+            with self.assertRaises(Denied):decode_roundtrip(bad)
+        for digest in (True,'b'*63,'0'*65,'A'*64):
+            with self.assertRaises(Denied):use_contract(digest)
+
     def test_mismatch_can_be_reviewed_but_never_retried(self):
         root=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         e=Mock();e.policy.state=root;e.policy.target.return_value.name='lab'
@@ -78,6 +89,21 @@ class MsiTests(unittest.TestCase):
         path.write_bytes(ROUNDTRIP)
         with self.assertRaisesRegex(Denied,'report_mismatch'):
             installation_result(e,'lab','example01')
+        from vmhand.installation import use_contract
+        with zipfile.ZipFile(archive,'w') as z:
+            z.writestr('Experiment.exe',b'collector');z.writestr('Reviewed.msi',b'fixture')
+            codes=''.join('\t{00000000-0000-0000-0000-00000000000%d}'%n for n in range(1,4))
+            z.writestr('product.tsv',hashlib.sha256(b'fixture').hexdigest()+codes+'\t1.0.0\tLab01234567\tSample.exe\t'+'d'*64+'\t'+'a'*64+'\n')
+        header.update(sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),expected_report=hashlib.sha256(use_contract('a'*64)).hexdigest())
+        cycle.write_text(json.dumps(header)+'\n')
+        for char in 'ab':
+            raw=use_contract(char*64);path.write_bytes(raw)
+            binding=dict(report_bytes=len(raw),report_sha256=hashlib.sha256(raw).hexdigest())
+            e.experiment_status.return_value.update(binding,status='verified')
+            e.job_result.return_value.update(binding)
+            if char=='a':self.assertEqual(installation_result(e,'lab','example01')['use']['image_sha256'],'d'*64)
+            else:
+                with self.assertRaisesRegex(Denied,'business_output_mismatch'):installation_result(e,'lab','example01')
 
     @unittest.skipUnless(os.name=='nt','Windows .NET Framework compiler')
     def test_compile_and_parse_only_never_install_on_host(self):
@@ -87,6 +113,14 @@ class MsiTests(unittest.TestCase):
                         guest/'msi.ps1','-Output',root/'out'],check=True,timeout=20)
         subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
                         guest/'msi.ps1','-Output',root/'extended','-LaunchChanges'],check=True,timeout=20)
+        spec=root/'product.tsv';spec.write_bytes(b'not a product')
+        command=['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',guest/'msi.ps1',
+                 '-Output',root/'usage','-UseReviewedProduct',spec,'-ProductSha256']
+        sha=hashlib.sha256(spec.read_bytes()).hexdigest()
+        for extra in ([sha],['a'*64,'-LaunchChanges']):
+            self.assertNotEqual(subprocess.run(command+extra,capture_output=True,timeout=20).returncode,0)
+            self.assertFalse((root/'usage').exists())
+        subprocess.run(command+[sha,'-LaunchChanges'],check=True,timeout=20)
         source=root/'ParserTest.cs'
         source.write_text('''using System;
 using System.IO;
@@ -108,3 +142,24 @@ class ParserTest {
         subprocess.run([csc,'/nologo','/main:ParserTest','/out:'+str(root/'ParserTest.exe'),source,
                         guest/'MsiRoundtrip.cs',guest/'ChangeCounts.cs',guest/'Vitals.cs'],check=True,timeout=15)
         subprocess.run([root/'ParserTest.exe'],cwd=root,check=True,timeout=5)
+        source.write_text('''using System;
+using System.IO;
+class ParserTest {
+    class Fragment : MemoryStream {
+        public Fragment(int n) : base(new byte[n]) {}
+        public override int Read(byte[] bytes,int off,int n) {return base.Read(bytes,off,Math.Min(n,3));}
+    }
+    static int Main() {
+        if(MsiRoundtrip.ReadOutput(new Fragment(0))!="") return 1;
+        if(MsiRoundtrip.ReadOutput(new Fragment(4096))!="'''+hashlib.sha256(bytes(4096)).hexdigest()+'''") return 2;
+        try { MsiRoundtrip.ReadOutput(new Fragment(4097));return 3; } catch(InvalidDataException) {}
+        try { MsiRoundtrip.Parse(File.ReadAllBytes("product.tsv"));return 4; } catch(InvalidDataException) {}
+        return 0;
+    }
+}''',encoding='ascii')
+        codes=''.join('\t{00000000-0000-0000-0000-00000000000%d}'%n for n in range(1,4))
+        spec.write_bytes(('0'*64+codes+'\t1.0.0\tLab01234567\tSample.exe\t'+'d'*64+'\t'+'a'*64+'\n').encode())
+        subprocess.run([csc,'/nologo','/main:ParserTest','/define:USE_PRODUCT;EXTENDED_LAUNCH','/r:Microsoft.CSharp.dll',
+                        '/out:'+str(root/'PipeTest.exe'),source,guest/'MsiRoundtrip.cs',guest/'ChangeCounts.cs',
+                        guest/'ProcessCounts.cs',guest/'LaunchCounts.cs',guest/'Vitals.cs'],check=True,timeout=15)
+        subprocess.run([root/'PipeTest.exe'],cwd=root,check=True,timeout=5)

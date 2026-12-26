@@ -22,7 +22,15 @@ internal static class MsiRoundtrip {
     internal static string[] Parse(byte[] bytes) {
         Check(bytes.Length<=512 && Array.TrueForAll(bytes,x=>x<128));
         string line=Encoding.ASCII.GetString(bytes);Check(line.EndsWith("\n",StringComparison.Ordinal));
-        var f=line.Substring(0,line.Length-1).Split('\t');Check(f.Length==8);
+        var f=line.Substring(0,line.Length-1).Split('\t');
+#if USE_PRODUCT
+        Check(f.Length==9 && f[6]=="Sample.exe" && Regex.IsMatch(f[8],@"\A[0-9a-f]{64}\z"));
+        using(var input=new MemoryStream(bytes))
+        using(var pin=typeof(MsiRoundtrip).Assembly.GetManifestResourceStream("ReviewedProduct"+Hash(input)))
+            Check(pin!=null && pin.Length==bytes.Length && Hash(pin)==Hash(new MemoryStream(bytes)));
+#else
+        Check(f.Length==8 && Regex.IsMatch(f[6],@"\Asample[0-9]{0,8}\.txt\z"));
+#endif
         foreach(int i in new[]{0,7}) Check(Regex.IsMatch(f[i],@"\A[0-9a-f]{64}\z"));
         for(int i=1;i<=3;i++) {
             Guid id;Check(Guid.TryParseExact(f[i],"B",out id) && id!=Guid.Empty && id.ToString("B").ToUpperInvariant()==f[i]);
@@ -30,7 +38,7 @@ internal static class MsiRoundtrip {
         }
         Version version;Check(Version.TryParse(f[4],out version) && version.Build>=0 && version.Revision<0 && version.ToString()==f[4]
             && version.Major<=255 && version.Minor<=255 && version.Build<=65535);
-        Check(Regex.IsMatch(f[5],@"\ALab[A-Za-z0-9]{8,40}\z") && Regex.IsMatch(f[6],@"\Asample[0-9]{0,8}\.txt\z"));
+        Check(Regex.IsMatch(f[5],@"\ALab[A-Za-z0-9]{8,40}\z"));
         return f;
     }
     static string User() {
@@ -69,16 +77,81 @@ internal static class MsiRoundtrip {
     }
     static int Execute(string args) {
         var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),args+" /qn /norestart") { UseShellExecute=false,WorkingDirectory=Environment.SystemDirectory };
-        using(var process=Process.Start(info)) { Check(process!=null && process.WaitForExit(17000));return process.ExitCode; }
+        int wait=17000;
+#if USE_PRODUCT
+        wait=Budget(args.StartsWith("/i",StringComparison.Ordinal)?17000:39000,17000);
+#endif
+        using(var process=Process.Start(info)) { Check(process!=null && process.WaitForExit(wait));return process.ExitCode; }
     }
-#if EXTENDED_LAUNCH
+#if USE_PRODUCT
+    const string Header="VHM3";
+    static readonly Stopwatch Clock=Stopwatch.StartNew();
+    static int Budget(int deadline,int limit) {
+        long left=deadline-Clock.ElapsedMilliseconds;Check(left>0);return (int)Math.Min(left,limit);
+    }
+    internal static string ReadOutput(Stream pipe) {
+        var bytes=new byte[4097];int n=0;
+        while(n<bytes.Length) {
+            int got=pipe.Read(bytes,n,bytes.Length-n);
+            if(got==0) {
+                if(n==0) return "";
+                using(var data=new MemoryStream(bytes,0,n)) return Hash(data);
+            }
+            n+=got;
+        }
+        throw new InvalidDataException(); // EOF unconfirmed
+    }
+    // A fresh stdout pipe and no arguments. Never kill on timeout.
+    static bool Use(string[] f,string user,string folder) {
+        if(Clock.ElapsedMilliseconds>=18000) return false;
+        string path=Path.Combine(folder,f[6]);
+        using(var image=File.OpenRead(path))
+        using(var counts=new ProcessCounts()) {
+            Check(image.Length<=1048576 && Hash(image)==f[7]);Observe(f,user,folder,true);
+            var info=new ProcessStartInfo(path) {UseShellExecute=false,WorkingDirectory=folder,
+                RedirectStandardOutput=true,CreateNoWindow=true};
+            int wait=Budget(21500,3000);
+            using(var child=Process.Start(info)) {
+                Check(child!=null);
+                string output=null;
+                var reader=new System.Threading.Thread(delegate() {
+                    try { output=ReadOutput(child.StandardOutput.BaseStream); }
+                    catch { /* EOF unconfirmed */ }
+                });
+                reader.IsBackground=true;reader.Start();
+                Check(child.WaitForExit(wait));
+                Check(reader.Join(250) && output!=null);
+                System.Threading.Thread.Sleep(250);
+                Check(counts.Sample()=="0 1");
+                return child.ExitCode==0 && output==f[8];
+            }
+        }
+    }
+#elif EXTENDED_LAUNCH
     const string Header="VHM2";
 #else
     const string Header="VHM1";
 #endif
     static int Main() {
+#if USE_PRODUCT
+        using(var file=new FileStream("report.bin",FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+            WriteReport(file,Collect());
+        }
+#else
+        string result=Collect();
+        using(var file=new FileStream("report.bin",FileMode.CreateNew,FileAccess.Write,FileShare.None)) WriteReport(file,result);
+#endif
+        return 0; // collector exit, not installation success; compare the entire approved result
+    }
+    static void WriteReport(FileStream file,string result) {
+        var bytes=Encoding.ASCII.GetBytes(result);file.Write(bytes,0,bytes.Length);file.Flush(true);
+    }
+    static string Collect() {
         int phase=0,install=-1,remove=-1;string result;
         try {
+#if USE_PRODUCT
+            Clock.Restart();
+#endif
             string user=User();
             foreach(var hive in new[]{Registry.CurrentUser,Registry.LocalMachine}) using(var key=hive.OpenSubKey(@"Software\Policies\Microsoft\Windows\Installer"))
                 Check(key==null || Object.Equals(key.GetValue("AlwaysInstallElevated",0),0));
@@ -107,6 +180,9 @@ internal static class MsiRoundtrip {
                     installed=LaunchCounts.Capture();
 #endif
                 } catch(Exception) { during=null; }
+#if USE_PRODUCT
+                bool used=during!=null && installed!=null && Use(f,user,folder);
+#endif
                 // A telemetry failure must not suppress approved removal of a still verified product.
                 Observe(f,user,folder,true);
                 phase=4;remove=Execute("/x "+f[1]);Check(remove==0);
@@ -118,12 +194,13 @@ internal static class MsiRoundtrip {
                 var removed=LaunchCounts.Capture();Check(removed!=null);Observe(f,user,folder,false);
                 result+=" "+entry.Delta(installed)+" "+installed.Delta(removed)+" "+entry.Delta(removed);
 #endif
+#if USE_PRODUCT
+                Check(used && Clock.ElapsedMilliseconds<43000);
+                result+=" 0 0 1 "+f[8]; // exit, job active/total after exit, stdout digest
+#endif
                 result+="\n";
             }
         } catch { result=String.Format(CultureInfo.InvariantCulture,Header+" review {0} {1} {2}\n",phase,install,remove); }
-        using(var file=new FileStream("report.bin",FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
-            var bytes=Encoding.ASCII.GetBytes(result);file.Write(bytes,0,bytes.Length);file.Flush(true);
-        }
-        return 0; // collector exit, not installation success; compare the entire approved result
+        return result;
     }
 }

@@ -24,11 +24,22 @@ _GROUPS = ('services_and_drivers','uninstall','run','run_once')
 _PHASES = ('preflight','baseline','install','installed_evidence','remove','removed_evidence')
 
 
+def use_contract(stdout_sha256):
+    require(type(stdout_sha256) is str and re.fullmatch('[0-9a-f]{64}',stdout_sha256),'invalid_stdout_digest')
+    return b'VHM3'+EXTENDED[4:-1]+b' 0 0 1 '+stdout_sha256.encode('ascii')+b'\n'
+
+
 def decode_roundtrip(raw):
     """Only the complete positive form conveys observed product state."""
     require(type(raw) is bytes and len(raw)<=256, 'invalid_msi_result')
+    if raw.startswith(b'VHM3 ') and not raw.startswith(b'VHM3 review '):
+        body,_,digest=raw.rpartition(b' 0 0 1 ')
+        require(body.startswith(b'VHM3 0 0 ') and re.fullmatch(rb'[a-f0-9]{64}\n',digest),'invalid_msi_result')
+        result=decode_roundtrip(b'VHM2'+body[4:]+b'\n')
+        result['use']=dict(exit_code=0,job_active_after_exit=0,job_total=1,stdout_sha256=digest[:-1].decode('ascii'))
+        return result
     extended=raw.startswith(b'VHM2 ')
-    fault = re.fullmatch(rb'VHM[12] review ([0-5]) (-1|0|[1-9][0-9]{0,9}) (-1|0|[1-9][0-9]{0,9})\n',raw)
+    fault = re.fullmatch(rb'VHM[123] review ([0-5]) (-1|0|[1-9][0-9]{0,9}) (-1|0|[1-9][0-9]{0,9})\n',raw)
     if fault:
         phase,install,remove=map(int,fault.groups())
         require(max(install,remove)<=2147483647 and
@@ -63,13 +74,14 @@ def decode_roundtrip(raw):
     return result
 
 
-def package_digest(engine,vm,key,expected=EXPECTED):
+def package_digest(engine,vm,key,expected=EXPECTED,*,used=False):
     from . import workspace
     from .experiment import read
     import io,json,zipfile
     target=engine.policy.target(vm)
     header=json.loads(read(engine.paths(vm,key)[0].with_suffix('.cycle')).splitlines()[0])
-    require(expected in (EXPECTED,EXTENDED_EXPECTED) and header.get('expected_report')==expected,'msi_contract_required')
+    if not used:
+        require(expected in (EXPECTED,EXTENDED_EXPECTED) and header.get('expected_report')==expected,'msi_contract_required')
     archive=workspace.paths(engine.policy,target,key)[0]
     with checked_path(str(archive)).open('rb') as stream:
         blob=stream.read(workspace.LIMIT+1)
@@ -82,6 +94,19 @@ def package_digest(engine,vm,key,expected=EXPECTED):
                 and bundle.getinfo('product.tsv').file_size<=512,'invalid_msi_bundle')
         sha=hashlib.sha256(bundle.read('Reviewed.msi')).hexdigest()
         spec=bundle.read('product.tsv')
+        if used:
+            fields=spec.split(b'\t')
+            require(len(fields)==9 and fields[0]==sha.encode('ascii') and len(set(fields[1:4]))==3 and
+                    all(re.fullmatch(rb'\{[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}\}',code) and
+                        code!=b'{00000000-0000-0000-0000-000000000000}' for code in fields[1:4]) and
+                    re.fullmatch(rb'(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}',fields[4]) and
+                    all(int(n)<=limit for n,limit in zip(fields[4].split(b'.'),(255,255,65535))) and
+                    re.fullmatch(rb'Lab[A-Za-z0-9]{8,40}',fields[5]) and fields[6]==b'Sample.exe' and
+                    re.fullmatch(rb'[a-f0-9]{64}',fields[7]) and re.fullmatch(rb'[a-f0-9]{64}\n',fields[8]) and
+                    spec.count(b'\n')==1,'invalid_msi_bundle')
+            stdout=fields[8][:-1].decode('ascii')
+            require(header.get('expected_report')==hashlib.sha256(use_contract(stdout)).hexdigest(),'msi_contract_required')
+            return sha,fields[7].decode('ascii'),stdout
         require(spec.startswith(sha.encode('ascii')+b'\t') and spec.count(b'\t')==7 and spec.endswith(b'\n')
                 and spec.count(b'\n')==1,'invalid_msi_bundle')
         return sha
@@ -100,7 +125,13 @@ def installation_result(engine,vm,experiment_id):
     require(proof['verified'] and len(raw)==proof['report_bytes']==status['report_bytes'] and
             digest==proof['report_sha256']==status['report_sha256'],'report_mismatch')
     result=decode_roundtrip(raw)
-    package=package_digest(engine,vm,experiment_id,EXTENDED_EXPECTED if raw.startswith(b'VHM2 ') else EXPECTED)
+    if raw.startswith(b'VHM3 '):
+        package,image,stdout=package_digest(engine,vm,experiment_id,used=True)
+        if 'use' in result:
+            require(result['use']['stdout_sha256']==stdout,'business_output_mismatch')
+            result['use']['image_sha256']=image
+    else:
+        package=package_digest(engine,vm,experiment_id,EXTENDED_EXPECTED if raw.startswith(b'VHM2 ') else EXPECTED)
     require(engine.experiment_status(vm,experiment_id)==status and
             engine.job_result(vm,experiment_id+'-run')==proof,'ledger_changed')
     return dict(**result,source='guest_collector',package_sha256=package,report_sha256=digest,dispatched=False,retry_authorized=False,
