@@ -38,6 +38,37 @@ class ExperimentReview(TestCase):
         self.path.write_text(''.join(json.dumps(row)+'\n' for row in rows), encoding='ascii')
         return experiment.inspect(self.e, 'lab', 'project01')
 
+    def test_separate_incident_reader_never_fabricates_completion(self):
+        import runpy
+        from vmhand import mission
+        recover=runpy.run_path(str(Path(__file__).resolve().parents[1]/'operator/recover_report.py'))['recover']
+        target=self.e.policy.target.return_value
+        target.actions=();target.name='lab';target.vmx=self.path.with_suffix('.vmx')
+        raw=mission.offer(target,'project01','f'*32,1900000000,mission.fingerprint('Measure'),'a'*64,'batch','b'*64)
+        for suffix in ('.offer','.requested','.retired'):
+            self.path.with_suffix(suffix).write_bytes(raw)
+        self.e.experiment_status.side_effect=lambda vm,key:experiment.inspect(self.e,vm,key)
+        self.e.reconcile.return_value=dict(status='receipts_verified',verified=9,held=False,results=[])
+        def check():return recover(self.e,'lab','project01','Measure')
+        for n in range(1,len(self.rows)-1):
+            self.review(self.rows[:n])
+            with self.assertRaises(Denied):check()
+        self.review(self.rows)
+        with self.assertRaises(Denied):check()
+        original=self.review(self.rows[:-1]);data=self.path.read_bytes()
+        result=check()
+        self.assertEqual(result['original'],original)
+        self.assertFalse(result['completion_recorded'])
+        self.assertTrue(result['review_required'])
+        self.assertEqual(self.path.read_bytes(),data)
+        for flag in ('.stop','.finish'):
+            path=self.path.with_suffix(flag);path.touch()
+            with self.assertRaises(Denied):check()
+            path.unlink()
+        self.e.reconcile.return_value['held']=True
+        with self.assertRaises(Denied):check()
+        self.e.apply.assert_not_called()
+
     def test_every_prefix_is_incomplete_until_terminal(self):
         for n in range(1, len(self.rows)):
             self.assertEqual(self.review(self.rows[:n])['status'], 'incomplete')

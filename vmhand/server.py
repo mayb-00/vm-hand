@@ -58,9 +58,27 @@ def server(engine):
         return await to_thread(engine.call, 'diagnose', vm=vm, experiment_id=experiment_id)
 
     @app.tool(annotations=read)
+    async def verify_restoration(vm: str, experiment_id: str, probe_id: str) -> dict[str, Any]:
+        """Verify recorded cold recovery and a separate fresh-login absence probe, not the whole disk."""
+        return await to_thread(engine.call,'verify_restoration',vm=vm,experiment_id=experiment_id,probe_id=probe_id)
+
+    @app.tool(annotations=read)
+    async def form_result(vm: str, experiment_id: str) -> dict[str, Any]:
+        """Compare the recovered form measurements with UTF-16 expectations and show scoped changes."""
+        return await to_thread(engine.call,'form_result',vm=vm,experiment_id=experiment_id)
+
+    @app.tool(annotations=read)
     async def installation_result(vm: str, experiment_id: str) -> dict[str, Any]:
         """Read a reviewed per-user MSI round trip and registry change counts. No install or retry."""
         return await to_thread(engine.call, 'installation_result', vm=vm, experiment_id=experiment_id)
+
+    @app.tool(annotations=read)
+    async def plan_form(vm: str, target_sha256: str, input_label: str, action_label: str, result_label: str,
+                        initial: str, watch: str='-', marker_sha256: str='-') -> dict[str, Any]:
+        """Design a UTF-16 measurement trial from approved public captions. No executable, input text or VM access."""
+        return await to_thread(engine.call,'plan_form',vm=vm,target_sha256=target_sha256,input_label=input_label,
+                               action_label=action_label,result_label=result_label,initial=initial,watch=watch,
+                               marker_sha256=marker_sha256)
 
     @app.tool(annotations=read)
     async def plan_field(vm: str, experiment_id: str, label: str) -> dict[str, Any]:

@@ -110,7 +110,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'plan_field', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'plan_field', 'plan_form', 'form_result', 'verify_restoration', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -128,9 +128,23 @@ class Engine:
         except Exception:
             return {'ok': False, 'reason': 'local_error'}
 
+    def verify_restoration(self,vm,experiment_id,probe_id):
+        from .after import check
+        return check(self,vm,experiment_id,probe_id)
+
+    def form_result(self,vm,experiment_id):
+        from .forms import result
+        return result(self,vm,experiment_id)
+
     def installation_result(self, vm, experiment_id):
         from .installation import installation_result
         return installation_result(self,vm,experiment_id)
+
+    def plan_form(self,vm,target_sha256,input_label,action_label,result_label,initial,watch='-',marker_sha256='-'):
+        from .forms import plan
+        self.policy.current()
+        self.policy.target(vm)
+        return plan(target_sha256,input_label,action_label,result_label,initial,watch,marker_sha256)
 
     def plan_field(self, vm, experiment_id, label):
         from .controls import plan_field

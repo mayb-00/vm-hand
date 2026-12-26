@@ -15,7 +15,7 @@ def main():
                          'restore_review': ('vm', 'anchor', 'safety'),
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
                          'collect_results': ('vm', 'experiment_id'), 'export-results': ('vm', 'experiment_id'),
-                         'experiment_report': ('vm', 'experiment_id'), 'installation_result': ('vm', 'experiment_id'), 'plan_field': ('vm', 'experiment_id', 'label'), 'diagnose': ('vm', 'experiment_id'),
+                         'experiment_report': ('vm', 'experiment_id'), 'installation_result': ('vm', 'experiment_id'), 'form_result': ('vm','experiment_id'), 'verify_restoration': ('vm','experiment_id','probe_id'), 'plan_field': ('vm', 'experiment_id', 'label'), 'diagnose': ('vm', 'experiment_id'),
                          'pursue_goal': ('vm','experiment_id','goal'), 'follow_goal': ('vm','experiment_id','goal'),
                          'wait_experiment': ('vm', 'experiment_id'), 'experiment_status': ('vm', 'experiment_id'), 'run_experiment': ('vm', 'experiment_id'),
                          'stop_experiment': ('vm', 'experiment_id'), 'receipt': ('vm', 'request_id'), 'job_result': ('vm', 'request_id'), 'wait': ('vm', 'goal')}.items():
@@ -34,6 +34,11 @@ def main():
             cmd.add_argument('--seconds', type=int, default=30)
         if name == 'wait':
             cmd.add_argument('--seconds', type=int, default=20)
+    form = commands.add_parser('plan_form',allow_abbrev=False)
+    for field in ('vm','target_sha256','input_label','action_label','result_label','initial'):
+        form.add_argument(field)
+    form.add_argument('--watch',default='-')
+    form.add_argument('--marker-sha256',default='-')
     reconcile = commands.add_parser('reconcile', allow_abbrev=False)
     reconcile.add_argument('vm')
     reconcile.add_argument('request_ids', nargs='+')

@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace VmHand.Sdk {
-    public sealed class NativeSurface : IDisposable {
+    public sealed partial class NativeSurface : IDisposable {
         delegate bool Visit(IntPtr h,IntPtr context);
         [DllImport("user32.dll",SetLastError=true)] static extern bool EnumDesktopWindows(IntPtr desktop,Visit visit,IntPtr context);
         [DllImport("kernel32.dll")] static extern void SetLastError(uint code);

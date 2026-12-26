@@ -24,6 +24,9 @@
 !/operator/display.py
 !/operator/signin.py
 !/operator/seat.py
+!/operator/form.py
+!/operator/recover_report.py
+!/operator/after.py
 !/tests/
 !/tests/*.py
 !/docs/
