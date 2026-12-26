@@ -83,6 +83,20 @@ namespace VmHand.Operator {
                     }
                     return fields[0]=="cold-start" ? 45 : fields[0]=="cold-create" ? 42 : 41;
                 }
+                if (ticket && verb=="guest-desktop-check") {
+                    byte[] key=null,pair=null;
+                    try {
+                        using (var api=new Workstation(args[3],args[4],path)) {
+                            key=new LocalStore(root,path,false).Read();
+                            pair=new LocalStore(root,path,false,true).Read();
+                            return api.CheckGuest(key,pair,program:true);
+                        }
+                    } catch (Workstation.JobFailure failure) { return 0x56500000 | failure.Code; }
+                    finally {
+                        if (key!=null) Array.Clear(key,0,key.Length);
+                        if (pair!=null) Array.Clear(pair,0,pair.Length);
+                    }
+                }
                 if (verb=="guest-enroll") return GuestEntry.Show(path,root,args[3],args[4]);
                 if (verb=="forget" || verb=="guest-forget") {
                     bool local=verb=="guest-forget";

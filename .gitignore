@@ -22,6 +22,8 @@
 !/operator/launch.py
 !/operator/console.py
 !/operator/display.py
+!/operator/signin.py
+!/operator/seat.py
 !/tests/
 !/tests/*.py
 !/docs/

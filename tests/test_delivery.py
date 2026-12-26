@@ -43,6 +43,29 @@ class DeliveryTests(TestCase):
         self.engine.apply.assert_not_called()
         self.engine.inspect.assert_not_called()
 
+    def test_dedicated_signin_needs_independent_evidence(self):
+        from vmhand.delivery import login
+        e=self.engine
+        e.paths.side_effect=lambda vm,key: (self.path.parent/(key+'.jsonl'),None)
+        status=dict(execution='interactive',input_desktop_verified=True,console_before='unlocked',console_after='unlocked')
+        check=lambda:login(e,'lab','project01',status)
+        self.assertEqual(check()['status'],'not_recorded')
+        marker=self.path.parent/'project01-signin.display'
+        rows=[dict(stage='reserved',action='dedicated_signin'),dict(stage='dispatched'),
+              dict(stage='submitted',login='not_tested')]
+        marker.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+        with self.assertRaisesRegex(Denied,'incomplete_login_evidence'):
+            check()
+        for key in ['project01-seat','project01-logon']:
+            e.paths('lab',key)[0].touch()
+        seat=dict(scope='bound',stage='verified',action='tools_session',session=dict(console='no_user'))
+        facts=dict(scope='bound',stage='verified',action='tools_inventory',inventory=dict(explorer=0,logon_ui=1))
+        e.receipt.side_effect=lambda vm,key:seat if key.endswith('-seat') else facts
+        self.assertEqual(check()['status'],'observed_transition')
+        seat['session']['console']='unlocked'
+        with self.assertRaisesRegex(Denied,'invalid_login_evidence'):
+            check()
+
     def test_mismatched_output_and_lost_recovery_receipts(self):
         self.audit['verified']=1
         with self.assertRaisesRegex(Denied,'finish_unconfirmed'):

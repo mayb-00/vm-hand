@@ -90,6 +90,10 @@ namespace VmHand.Operator {
             vmx=Encoding.UTF8.GetBytes(LocalStore.Local(path,false)+"\0");
             host=Finish(VixHost_Connect(-1,3,IntPtr.Zero,0,IntPtr.Zero,IntPtr.Zero,0,0,IntPtr.Zero,IntPtr.Zero),2);
         }
+        internal sealed class JobFailure : Exception {
+            internal readonly int Code;
+            internal JobFailure(ulong error) { Code=(int)(error&65535); }
+        }
         static int Finish(int job,int kind,int timeoutMs=18000,int inventoryVM=0) {
             LocalStore.Check(job!=0);
             try {
@@ -101,7 +105,8 @@ namespace VmHand.Operator {
                     LocalStore.Check(timer.ElapsedMilliseconds<timeoutMs); Thread.Sleep(timeoutMs>18000 ? 500 : 80);
                 }
                 int result;
-                LocalStore.Check(VixJob_GetError(job)==0);
+                ulong error=VixJob_GetError(job);
+                if (error!=0) throw new JobFailure(error);
                 if (kind==0) return 0;
                 if (kind==-4) { LocalStore.Check(inventoryVM!=0);Inventory(inventoryVM,job);return 54; }
                 if (kind==-3) {
@@ -160,20 +165,23 @@ namespace VmHand.Operator {
             var pin=GCHandle.Alloc(pair,GCHandleType.Pinned);
             try {
                 Query(secret,false,delegate(int handle) {
-                    if (trialFolder!=null) Finish(VixVM_WaitForToolsInGuest(handle,12,IntPtr.Zero,IntPtr.Zero),0);
+                    bool probe=program && trialFolder==null;
+                    if (trialFolder!=null || probe) Finish(VixVM_WaitForToolsInGuest(handle,12,IntPtr.Zero,IntPtr.Zero),0);
                     // A Tools service session is not the signed-in user's desktop. Never fall back.
+                    bool interactiveFiles=Workspace.Interactive(workspace);
                     bool project=workspace!=null && workspace.StartsWith("workspace-run:",StringComparison.Ordinal);
                     bool batch=workspace!=null && workspace.StartsWith("workspace-batch:",StringComparison.Ordinal);
                     const int RequireInteractiveEnvironment=0x08;
                     Finish(VixVM_LoginInGuest(handle,user,IntPtr.Add(pin.AddrOfPinnedObject(),cut+1),
-                        program || project ? RequireInteractiveEnvironment : 0,IntPtr.Zero,IntPtr.Zero),0);
+                        program || project || interactiveFiles ? RequireInteractiveEnvironment : 0,IntPtr.Zero,IntPtr.Zero),0);
                     try {
-                        if (batchTest) result=Exchange.ProgramTrial(new Transfer(handle,batchTest:true),trialFolder,diagnostic:true);
+                        if (probe) result=66;
+                        else if (batchTest) result=Exchange.ProgramTrial(new Transfer(handle,batchTest:true),trialFolder,diagnostic:true);
                         else if (session) result=Exchange.ProgramTrial(new Transfer(handle,sessionProbe:true),trialFolder,true);
                         else if (inventory) result=Finish(VixVM_ListProcessesInGuest(handle,0,IntPtr.Zero,IntPtr.Zero),-4,18000,handle);
                         else if (workspace!=null) {
                             using (var input=Console.OpenStandardInput()) using (var output=Console.OpenStandardOutput())
-                                result=Workspace.Exchange(new Transfer(handle,run:project || batch ? workspace : null),trialFolder,workspace,input,output);
+                                result=Workspace.Exchange(new Transfer(handle,run:project || batch ? workspace : null),trialFolder,Workspace.Normalize(workspace),input,output);
                         } else if (program) result=Exchange.ProgramTrial(new Transfer(handle,window,form),trialFolder);
                         else if (trialFolder!=null) Exchange.Run(new Transfer(handle),trialFolder);
                     } finally { Finish(VixVM_LogoutFromGuest(handle,IntPtr.Zero,IntPtr.Zero),0); }

@@ -59,6 +59,7 @@ class Cycle:
         self.key, self.experiment, self.expected = key, experiment, expected
         require(not interactive or (experiment and len(key)<=40), 'interactive_scope')
         self.interactive = interactive
+        self.console = None
         steps = INTERACTIVE if interactive else EXPERIMENT if experiment else STEPS
         self.ids = [key + suffix for _, suffix in steps]
         self.actions = [action for action, _ in steps]
@@ -100,6 +101,9 @@ class Cycle:
                     e.paths(vm, self.key+('-batch' if self.interactive else '-run'))[0], *workspace.report_paths(e.policy, target, self.key))), 'not_fresh')
             plan.update(files=meta['files'], archive_bytes=meta['archive_bytes'], sha256=target.broker.workspace_hash,
                         expected_report=self.expected)
+        if self.console is not None:
+            require(self.interactive, 'interactive_required')
+            self.console.preview()
         e.plan(vm, self.actions[0])
         return plan
 
@@ -211,6 +215,8 @@ class Cycle:
                 append(stream, receipt)
                 if not index:
                     self.wait_ready(previous, started)
+                    if self.console is not None:
+                        self.console(issue)
                 if action == 'tools_session':
                     if self.interactive:
                         require(receipt['session']['console']=='unlocked','console_not_unlocked')

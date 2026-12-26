@@ -183,6 +183,10 @@ def prepare(engine, vm, action, token=None):
     if action in ('workspace_push', 'workspace_pull'):
         require(not os.path.lexists(output), 'workspace_conflict')
     verb = action.replace('_', '-') + ':' + key + ':' + sha
+    # Perform the entire exchange under the same account token as the interactive worker.
+    if 'workspace_run' in vm.actions and action not in PROGRAMS:
+        require('workspace_batch' not in vm.actions, 'workspace_conflict')
+        verb = 'desktop-' + verb.removeprefix('workspace-')
     result, stamp = report_paths(engine.policy, vm, key)
     runs = {mode: request(key, mode) for mode in PROGRAMS
             if os.path.lexists(engine.paths(vm.name, request(key, mode))[0])}

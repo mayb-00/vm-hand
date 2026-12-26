@@ -60,6 +60,8 @@ namespace VmHand.Sdk {
             string path=Path.Combine(folder,file);
 #if SURFACE_FIXTURE
             Check(file=="SurfaceDemo.exe");
+#elif SURFACE_INTERACTIVE
+            Check(Environment.UserInteractive && desk=="Default" && station=="WinSta0" && VmHand.Vitals.Desktop()=='Y');
 #else
             Check(!Environment.UserInteractive && Regex.IsMatch(desk,@"\AVMHand_[a-f0-9]{32}\z") && station==desk+"_Station");
 #endif
@@ -77,7 +79,12 @@ namespace VmHand.Sdk {
             }
         }
         bool Owned(IntPtr h) { int owner;return h!=Zero && GetWindowThreadProcessId(h,out owner)!=0 && owner==pid; }
-        void Live() { Check(!closed && process!=Zero && WaitForSingleObject(process,0)==258); }
+        void Live() {
+#if SURFACE_INTERACTIVE
+            Check(VmHand.Vitals.Desktop()=='Y');
+#endif
+            Check(!closed && process!=Zero && WaitForSingleObject(process,0)==258);
+        }
         static string Class(IntPtr h) {
             var buf=new StringBuilder(128);int length=GetClassName(h,buf,128);Check(length>0 && length<127);return buf.ToString();
         }

@@ -38,11 +38,23 @@ namespace VmHand {
             }
             return DefWindowProc(h,msg,w,l);
         }
-        // Called once by a short-lived standalone worker. Process exit releases the desktop.
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
+        [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
+        // Return to the borrowed thread desktop before the independent postcondition.
         internal static bool PrivateRun(Action work) {
             IntPtr desktop=CreateDesktop("VMHand_"+Guid.NewGuid().ToString("N"),IntPtr.Zero,IntPtr.Zero,0,0x01ff,IntPtr.Zero);
-            if (desktop==IntPtr.Zero || !SetThreadDesktop(desktop)) return false;
-            return Exercise(work,0);
+            if (desktop==IntPtr.Zero) return false;
+            IntPtr saved=GetThreadDesktop(GetCurrentThreadId());
+            bool ok=false;
+            try {
+                if (saved==IntPtr.Zero || !SetThreadDesktop(desktop)) return false;
+                try { ok=Exercise(work,0); }
+                finally {
+                    if (!SetThreadDesktop(saved) || GetThreadDesktop(GetCurrentThreadId())!=saved) ok=false;
+                }
+            } finally { if (!CloseDesktop(desktop)) ok=false; }
+            return ok;
         }
         internal static bool Exercise(Action work,int fault) {
             Diagnostic=140;

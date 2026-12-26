@@ -169,7 +169,9 @@ baseline = 2
             issue(self.engine,'test',action,token)
         def execute(args,**kwargs):
             self.assertEqual(args[-1],token)
-            self.assertTrue(args[1].startswith('workspace-'+step+':project01:'))
+            interactive = 'workspace_run' in self.engine.policy.target('test').actions
+            prefix = 'desktop-' if interactive and step != 'run' else 'workspace-'
+            self.assertTrue(args[1].startswith(prefix+step+':project01:'))
             ticket = self.engine.policy.target('test').broker.vault/('permit-'+token)
             self.assertEqual(ticket.read_text().splitlines()[2],args[1])
             ticket.rename(ticket.with_suffix('.spent'))
@@ -240,6 +242,9 @@ baseline = 2
             ticket = project.cfg.vault/('permit-'+args[-1])
             ticket.rename(ticket.with_suffix('.spent'))
             verb = args[1].split(':')[0]
+            if verb.endswith(('-push','-pull','-clear')):
+                self.assertTrue(verb.startswith('workspace-' if batch else 'desktop-'))
+                verb = verb.replace('desktop-', 'workspace-')
             if verb=='guest-inventory':
                 self.process.return_value.stdout=io.BytesIO(b'VHI1 2 4096 80 1 0 1 0 1\n' if desktop else b'VHI1 2 4096 80 0 1 1 0 0\n')
             if verb=='workspace-push':

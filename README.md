@@ -4,9 +4,9 @@
 
 独立项目，不依赖其他桌面应用。面向 Windows 11 x64 + VMware Workstation Pro；Python 3.11+，采用官方 Python MCP SDK，以 stdio 通信。CLI 和 MCP 共用策略、状态判定与回执。
 
-> 1.0.0.dev19 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
+> 1.0.0.dev20 开发版（未通过全部 1.0 验收），默认只读。建议让模型先调用 `guide` 获取下一步。支持[无截图正常关机](docs/desktop.md)、[随机数据或已登记样本往返及结果复核](docs/jobs.md)、[快照谱系复核](docs/recovery.md)。能列出加密虚拟机不代表能读取快照或登录来宾。认证失败不是空列表，也不会触发强制断电。
 
-控制台新增[限定窗口取帧和固定按键](docs/desktop.md)。在加密实验机上已观察到从时钟页进入登录页、输入一枚测试数字、退格并恢复空密码框。没有提交 Windows 密码；这不是登录成功。另见[工作包和桌面覆盖边界](docs/jobs.md)。
+已在专属 Windows 11 来宾上验证[一次邀请冷启动并登录](docs/desktop.md)：从无人登录开始，经 Workstation 控制台提交一次专用账户密码，确认匹配账户解锁、Explorer 和普通权限输入桌面，再运行 Win32 + UIA 工作包，回收、清理、正常关机。仅限明确接受宿主可审计 HID 参数风险的独立实验账户；不改变 Windows 登录策略。另见[工作包和桌面覆盖边界](docs/jobs.md)。
 
 ## 从源码构建 Windows 操作包
 
@@ -137,4 +137,4 @@ New-Item -ItemType Directory -Path 'D:\LabControl'
 .\.venv\Scripts\python.exe -I -m unittest discover -s tests -v
 ```
 
-模型没有任意 Shell、通用文件系统、截图、自动输入密码或快照回退接口。受限代理能使用已登记凭据进行 Tools 来宾认证，不能解锁 Windows。冷恢复只由单独授权的本机操作者执行。后续工作和已有工具比较见 [设计记录](docs/design.md)。
+模型没有任意宿主 Shell、通用文件系统、直接取密或快照回退接口。Tools 认证本身不能解锁 Windows。专属控制台登录只能由已审核的一次性本机邀请启动，不接受模型传入的账户或按键。冷恢复只由单独授权的本机操作者执行。后续工作和已有工具比较见 [设计记录](docs/design.md)。

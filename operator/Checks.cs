@@ -76,6 +76,10 @@ namespace VmHand.Operator {
             string suffix=":project01:"+LocalStore.Hash(sample);File.Delete(sample);
             var job=new AppWorkspace(suffix.Split(':')[2],bytes);
             var resultStream=new MemoryStream();
+            LocalStore.Check(Workspace.Valid("desktop-push"+suffix,"project01-push") &&
+                Workspace.Normalize("desktop-push"+suffix)=="workspace-push"+suffix &&
+                !Workspace.Valid("desktop-batch"+suffix,"project01-batch") &&
+                !Workspace.Valid("desktop-run"+suffix,"project01-run"));
             LocalStore.Check(Workspace.Valid("workspace-run"+suffix,"project01-run") &&
                 !Workspace.Valid("workspace-run"+suffix,"project01-clear"));
             LocalStore.Check(Workspace.Exchange(job,folder,"workspace-run"+suffix,Stream.Null,resultStream)==55 &&
@@ -133,6 +137,11 @@ namespace VmHand.Operator {
             }
         }
         static int Main(string[] args) {
+            LocalStore.Check(SignIn.Valid("mks-signin:"+new string('a',32)) && !SignIn.Valid("mks-signin") &&
+                SignIn.Usage(65)==260 && SignIn.Usage(97)==4 && SignIn.Usage(33)==286 && SignIn.Usage(63)==312 &&
+                SignIn.Command(SignIn.Usage(54))==Mks.Command("mks-digit") && SignIn.Command(42)==Mks.Command("mks-back"));
+            var seen=new System.Collections.Generic.HashSet<int>();
+            for(byte c=32;c<=126;c++)LocalStore.Check(seen.Add(SignIn.Usage(c)));
             var sample=Mks.Sequence(new byte[]{65,33,0});
             LocalStore.Check(sample.Length==6 && sample[0].Unicode==65 && sample[1].Down==0 && sample[4].Vk==13);
             LocalStore.Check(Mks.Command("mks-query")=="MKS query" && Mks.Command("mks-space")=="MKS sendKeyEvent 2883591 0" &&

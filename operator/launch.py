@@ -63,6 +63,8 @@ def main():
     cli.add_argument('--reviewed-sha256', required=True)
     cli.add_argument('--offer-once', action='store_true')
     cli.add_argument('--interactive', action='store_true')
+    cli.add_argument('--dedicated-console', type=Path)
+    cli.add_argument('--accept-auditable-hid-profile-sha256')
     output = cli.add_mutually_exclusive_group(required=True)
     output.add_argument('--windows-environment', action='store_true')
     output.add_argument('--expected-report-sha256')
@@ -81,6 +83,11 @@ def main():
         here = Path(__file__).resolve().parent
         cycle = runpy.run_path(str(here/'cycle.py'))['Cycle'](engine,args.vm,args.experiment_id,
                                                               experiment=True,expected=expected,interactive=args.interactive)
+        if args.dedicated_console or args.accept_auditable_hid_profile_sha256 is not None:
+            require(args.interactive and args.dedicated_console and args.accept_auditable_hid_profile_sha256,
+                    'explicit_hid_consent_required')
+            cycle.console = runpy.run_path(str(here/'seat.py'))['Dedicated'](
+                cycle, args.dedicated_console, args.accept_auditable_hid_profile_sha256)
         if args.offer_once:
             issue = runpy.run_path(str(here/'issue.py'))['issue']
             result = cycle.offer(issue, args.reviewed_sha256)

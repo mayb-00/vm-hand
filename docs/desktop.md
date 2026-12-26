@@ -14,9 +14,19 @@
 
 仅适用于单目标、只读、已登记串口和基线、唯一运行中的目标 VM、Workstation 英文版在前台的 Windows x64 环境。安装 `console` 可选依赖后，使用 `python -I operator/display.py --config <只读配置> --baseline <编号> <别名> --output <新建的私有绝对路径.png>`。检查窗口父链、当前视图、跨进程的 `MKSEmbedded` 子窗口及 VMX 程序摘要，双读边界和九点命中，限定取这个窗口。PNG 检查尺寸、CRC、压缩流、过滤器及结束位置，移除允许的附属块。**像素可能含敏感内容**，本地保护，不能当作脱敏图片上传。不截取宿主全屏，不回退到宿主键鼠。
 
-原生菜单 `Send Ctrl+Alt+Del` 与真正的 Windows 登录是两回事。实验机实际验证了原生命令和加密 VM 的 `vmcli MKS sendKeyEvent`；本机版本的 HID 数值为 `(usage << 16) | 7`，不带 usage page 的调用即使退出 0 也观察不到效果。VMware 加密认证由独立隐藏控制台中的 `VMHand.Mks.exe` 完成，仅支持打印型 ASCII 的既有 VMware 密码；只在独占进程、隐藏窗口、精确厂商提示、输入队列空、关闭回显时提交。不是来宾账户密码。不能将真实密码逐键转成 CLI 参数，系统的进程事件可能还原整段输入。
+原生菜单 `Send Ctrl+Alt+Del` 与真正的 Windows 登录是两回事。实验机实际验证了原生命令和加密 VM 的 `vmcli MKS sendKeyEvent`；本机版本的 HID 数值为 `(usage << 16) | 7`，不带 usage page 的调用即使退出 0 也观察不到效果。VMware 加密认证由独立隐藏控制台中的 `VMHand.Mks.exe` 完成，仅支持打印型 ASCII 的既有 VMware 密码；只在独占进程、隐藏窗口、精确厂商提示、输入队列空、关闭回显时提交。不是来宾账户密码。默认不允许把口令变成逐键参数；只有下面显式选择的专属实验模式允许这样的风险。
 
 可选的单次固定键测试把 `--output` 换成 `--key space|sample-6|backspace`，还必须指定 `--request-id`、`--before` 和 `--after` 两份不同的已审核完整 PNG 摘要、`--helper-sha256`（同目录 Mks 助手）、`--cli-sha256`（已签名 vmcli）及 `--vault`。只用于已核实为该动作准备的隔离实验页；动态画面、光标或时间变化可能拒绝。此工具不能输入任意文本、提交口令或开启自动登录。`.display` 独占记录，凭单一次有效，原账本 hold 与普通动作互斥。非预期帧、超时或认证未确认保留现场，不重试。原生按键实测使用单独的本地观察器核对密码框区域；整帧合同另有模拟测试，不冒充实机通过。
+
+## A：专属实验机的一次性 Windows 登录
+
+仅适用于**独立、可丢弃、从不复用凭据的来宾账户**。每次发键均由厂商 vmcli 针对指定 VMX 完成。虽然日志、模型及脚本不接收 Windows 明文密码，**宿主进程命令行记录中的 HID 编码可还原来宾密码**。这与 VMware 加密密码的隐藏控制台输入不同。不得用于共享主机、敏感环境、含其他账户或可复用密码的机器。没有自动登录设置、凭据提供程序或注册表改动，不支持 PIN、生物识别、多账户切换、解锁已有会话或重复尝试。
+
+在 `operator/launch.py` 的一次性邀请上同时增加 `--interactive --dedicated-console <私有校准文件> --accept-auditable-hid-profile-sha256 <文件摘要>`。不加 `--offer-once` 只预检。仅 `--interactive` 仍要求已通过其他途径建立桌面，不代表同意发键。使用与本版匹配的助手、`console` 依赖及默认美式键盘布局，确认 Caps Lock 关闭，无其他操作者。当前版针对固定外观英文 Win11，密码限定 1–24 个可打印 ASCII 字符。不要把配置或参考画面提交到仓库。
+
+校准文件为不超过 4096 字节的 UTF-8 TOML，仅有以下顶层字段：`vm` 别名、`layout="en-US"`、`width` 和 `height`（嵌入式 VMX 画面像素）、`helper`（VMHand.Mks.exe 绝对路径）、`helper_sha256`、`cli_sha256`（签名 vmcli.exe），以及三组私有 PNG 绝对路径和小写 SHA-256：`clock` / `clock_sha256`、`empty` / `empty_sha256`、`masked` / `masked_sha256`。时钟参考为原图等比缩入 300×200 后做 2 像素半径高斯模糊；另两张来自同一目标登录框，分别是空占位和单枚合成数字掩码，裁剪左上角为画面中心向左 175、向下 33，大小 350×61。只在授权的本地校准界面生成，禁止保存实际口令输入过程。图像比对用于识别控件，不证明账户身份。
+
+启动后独立核对 `-seat` 无用户与 `-logon` 的 Explorer=0、LogonUI=1，验证时钟并发原生安全注意命令，核对空框、每步掩码和进程窗口后才允许提交。`-signin.display` 的 submitted 只证明发出，不代表登录成功。之后仍须通过常规十步流程中的匹配账户 WTS、Explorer、真实输入桌面、普通权限令牌和工作包运行前后核验。`experiment_report.console_login` 仅在额外证据一致时给出 `observed_transition`。既有解锁桌面没有该证据时为 `not_recorded`。在实机上已验证无人登录到解锁的完整冷流程；UIA 桌面示例通过不代表所有应用均兼容。
 
 ## 区分冷启动与挂起恢复
 

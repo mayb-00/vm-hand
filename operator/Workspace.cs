@@ -8,7 +8,14 @@ namespace VmHand.Operator {
     }
     internal static class Workspace {
         internal const int Limit=16*1024*1024;
+        internal static bool Interactive(string verb) {
+            return verb!=null && Regex.IsMatch(verb,@"\Adesktop-(push|pull|clear):");
+        }
+        internal static string Normalize(string verb) {
+            return Interactive(verb) ? "workspace-"+verb.Substring(8) : verb;
+        }
         internal static bool Valid(string verb,string request) {
+            verb=Normalize(verb);
             var m=Regex.Match(verb,@"\Aworkspace-(push|pull|clear|run|batch):([a-z][a-z0-9_-]{7,39}):[a-f0-9]{64}(:[a-f0-9]{64})?\z");
             return m.Success && (!m.Groups[3].Success || m.Groups[1].Value=="clear") &&
                 request==m.Groups[2].Value+"-"+m.Groups[1].Value;

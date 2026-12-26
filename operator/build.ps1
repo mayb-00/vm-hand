@@ -6,7 +6,7 @@ if (Test-Path -LiteralPath $dest) { throw 'New output directory required' }
 $fw=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $csc=Join-Path $fw 'csc.exe'
 $common=@('/nologo','/platform:x64','/warnaserror+','/optimize+','/codepage:65001','/r:System.Security.dll')
-$mks=Join-Path $PSScriptRoot 'Mks.cs'
+$mks=@((Join-Path $PSScriptRoot 'Mks.cs'),(Join-Path $PSScriptRoot 'SignIn.cs'))
 $exchange=Join-Path $PSScriptRoot 'Exchange.cs'
 $workspace=Join-Path $PSScriptRoot 'Workspace.cs'
 $permit=Join-Path $PSScriptRoot 'Permit.cs'

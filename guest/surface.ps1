@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Output,[switch]$Fixture,[switch]$Automation)
+param([Parameter(Mandatory=$true)][string]$Output,[switch]$Fixture,[switch]$Automation,[switch]$Interactive)
 $ErrorActionPreference='Stop'
 $dest=[IO.Path]::GetFullPath($Output)
 if(Test-Path -LiteralPath $dest){throw 'Use a new output folder'}
@@ -14,6 +14,11 @@ try { $hash=[BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($d
 finally { $sha.Dispose() }
 [IO.File]::WriteAllText((Join-Path $dest 'approved.sha256'),$hash,[Text.Encoding]::ASCII)
 $extra=@()
+if($Interactive){
+    if($Fixture){throw 'Interactive requires the guest package, not the host fixture'}
+    $common+='/define:SURFACE_INTERACTIVE'
+    $extra+=Join-Path $PSScriptRoot 'Vitals.cs'
+}
 if($Automation){
     $wpf=Join-Path (Split-Path $csc) 'WPF'
     $common+=@('/define:SURFACE_UIA',"/r:$wpf\UIAutomationClient.dll","/r:$wpf\UIAutomationTypes.dll","/r:$wpf\WindowsBase.dll")

@@ -7,7 +7,7 @@ using System.Threading;
 
 namespace VmHand.Operator {
     // Console executable only. Parent must start in a NEW, hidden, non-shared console.
-    // Never send credentials to a shared terminal, argv, environment or log.
+    // VMware key stays off argv. Opt-in guest sign-in emits observable HID arguments.
     internal static class Mks {
         internal static string Command(string verb) {
             if (verb=="mks-query") return "MKS query";
@@ -59,8 +59,7 @@ namespace VmHand.Operator {
                     new string(text,0,read).Trim() == "Encrypted virtual machine password:";
             } finally { Array.Clear(text,0,text.Length); }
         }
-        static int Invoke(string verb,string vmx,string root,string binary,string expected) {
-            string command=Command(verb);
+        internal static int InvokeCommand(string command,string vmx,string root,string binary,string expected) {
             LocalStore.Check(command!=null && LocalStore.Local(vmx,false)==vmx && !vmx.Contains("\"") &&
                 LocalStore.Local(binary,false)==binary && Path.GetFileName(binary)=="vmcli.exe");
             using (var locked=File.OpenRead(binary)) {
@@ -87,9 +86,10 @@ namespace VmHand.Operator {
 #if MKS_EXE
         static int Main(string[] args) {
             try {
-                LocalStore.Check(args.Length==6 && Command(args[0])!=null);Exclusive(0);
+                LocalStore.Check(args.Length==6 && (Command(args[0])!=null || SignIn.Valid(args[0])));Exclusive(0);
                 Permit.Consume(args[2],args[1],args[0],args[5],typeof(Mks).Assembly.Location,args[4]);
-                return Invoke(args[0],args[1],args[2],args[3],args[4]);
+                if (SignIn.Valid(args[0])) return SignIn.Run(args);
+                return InvokeCommand(Command(args[0]),args[1],args[2],args[3],args[4]);
             } catch {return 65;}
         }
 #endif
