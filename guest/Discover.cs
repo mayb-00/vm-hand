@@ -68,7 +68,9 @@ internal static class Discover {
                     window.VerifyCheckbox(match.Groups[2].Value,index,label,groupName);
                     tree=groupName==null ? "checkbox-off-on-off\n" : "group-checkbox-off-on-off\n";
 #elif SURFACE_VISUAL
-                    tree=window.PublicGrid();
+                    try { tree=window.PublicGrid(); }
+                    catch { tree="VHD1 "+window.RenderBoundary+"\n"; }
+                    // Publication still requires a guarded close and confirmed zero exit.
 #elif SURFACE_UIA
                     tree="VHU1\n"+window.DescribeAutomation(); // Stable samples twice on one MTA.
 #else

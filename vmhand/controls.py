@@ -62,6 +62,9 @@ def decode_uia(raw):
 def decode_visual(raw):
     error='unexpected_report'
     require(type(raw) is bytes and len(raw)<=420,error)
+    unavailable=re.fullmatch(rb'VHD1 (focus|child|geometry|overlap|dpi|render|unstable|uniform)\n',raw)
+    if unavailable:
+        return dict(unavailable=unavailable[1].decode('ascii'),action_authorized=False)
     match=re.fullmatch(rb'VHV1 ([1-9][0-9]{1,3}) ([1-9][0-9]{1,3}) ([1-9][0-9]{1,2})\n((?:[0-9a-f]{24}\n){16})',raw)
     require(match is not None,error)
     width,height,dpi=map(int,match.groups()[:3])

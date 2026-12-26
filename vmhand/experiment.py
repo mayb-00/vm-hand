@@ -102,23 +102,28 @@ def inspect(engine, vm, key):
             stage = 'environment_verified' if measured else 'output_verified'
             if expected in controls.SURVEYS:
                 stage='controls_verified'
+            if expected==controls.VISUAL:
+                frame=controls.verified(engine,vm,key,report,expected)
+                if 'unavailable' in frame:stage='render_unavailable'
             equal(rows.pop(0), dict(stage=stage, report=dict(report, held=False)))
             require(report['exit_code'] == 0, 'unexpected_report')
             if expected==controls.CONTRACT:
                 result.update(contract=expected, controls=controls.verified(engine,vm,key,report))
             elif expected==controls.VISUAL:
-                result.update(contract=expected,visual=controls.verified(engine,vm,key,report,expected))
+                result.update(contract=expected,visual=frame)
             elif expected==controls.AUTOMATION:
                 result.update(contract=expected, automation=controls.verified(engine,vm,key,report,expected))
             elif measured:
                 result.update(contract=expected, environment=environment.verified(engine,vm,key,report))
             else:
                 require(report['report_sha256'] == expected, 'unexpected_report')
-            result.update(expected_output_matched=True, report_sha256=report['report_sha256'], report_bytes=report['report_bytes'])
+            result.update(expected_output_matched=stage!='render_unavailable', report_sha256=report['report_sha256'], report_bytes=report['report_bytes'])
     else:
         if rows:
             equal(rows, [dict(stage='complete')])
             result.update(status='verified', recorded_final_power='off')
+            if expected==controls.VISUAL and not result['expected_output_matched']:
+                result.update(status='review',reason='render_unavailable',retry_authorized=False)
     if result['status'] == 'incomplete' and os.path.lexists(path.with_suffix('.retired')):
         result.update(status='review', reason='operator_stopped' if result['stop_requested'] else 'operator_ended_early')
     require(read(path) == raw, 'ledger_changed')

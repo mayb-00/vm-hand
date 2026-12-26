@@ -265,6 +265,9 @@ class Cycle:
                     stage = 'environment_verified' if self.expected == environment.CONTRACT else 'output_verified'
                     if self.expected in controls.SURVEYS:
                         stage='controls_verified'
+                    if self.expected==controls.VISUAL:
+                        frame=controls.verified(e,vm,self.key,report,self.expected)
+                        if 'unavailable' in frame:stage='render_unavailable'
                     append(stream, dict(stage=stage, report=report))
             audit = e.reconcile(vm, self.ids)
             require(audit['status'] == 'receipts_verified' and e.inspect(vm)['power'] == 'off', 'review_state')
@@ -275,7 +278,10 @@ class Cycle:
                     audit.update(contract=environment.CONTRACT,
                                  environment=environment.verified(e,vm,self.key,report))
                 elif self.expected==controls.VISUAL:
-                    audit.update(contract=self.expected,visual=controls.verified(e,vm,self.key,report,self.expected))
+                    require(controls.verified(e,vm,self.key,report,self.expected)==frame,'ledger_changed')
+                    audit.update(contract=self.expected,visual=frame)
+                    if 'unavailable' in frame:
+                        audit.update(expected_output_matched=False,review_required=True,retry_authorized=False,status='review')
                 elif self.expected==controls.AUTOMATION:
                     audit.update(contract=self.expected,automation=controls.verified(e,vm,self.key,report,self.expected))
                 elif self.expected==controls.CONTRACT:

@@ -196,6 +196,19 @@ class ExperimentReview(TestCase):
         self.assertNotIn('controls',result)
         self.assertTrue(result['automation'][1]['value_available'])
         self.assertEqual(result['contract'],controls.AUTOMATION)
+        header['expected_report']=controls.VISUAL
+        raw=b'VHV1 480 320 96\n'+b'0123456789abcdef01234567\n'*16
+        path.write_bytes(raw);report.update(report_bytes=len(raw),report_sha256=sha256(raw).hexdigest())
+        self.assertEqual(self.review(rows)['status'],'verified')
+        raw=b'VHD1 overlap\n';path.write_bytes(raw);report.update(report_bytes=len(raw),report_sha256=sha256(raw).hexdigest())
+        with self.assertRaises(Denied):self.review(rows)
+        rows[8]['stage']='render_unavailable'
+        declined=self.review(rows)
+        self.assertEqual(declined['visual'],dict(unavailable='overlap',action_authorized=False))
+        self.assertEqual((declined['status'],declined['recorded_final_power']),('review','off'))
+        self.assertFalse(declined['expected_output_matched'] or declined['retry_authorized'])
+        for bad in (b'VHD1 unknown\n',b'VHD1 focus extra\n',b'VHD1 focus\n\n'):
+            with self.assertRaises(Denied):controls.decode_visual(bad)
         with self.assertRaises(Denied):
             self.review(rows[:4]+rows[5:])
         for state in ('no_user','locked','unknown'):
