@@ -23,6 +23,11 @@ def server(engine):
         return engine.call('inventory')
 
     @app.tool(annotations=read)
+    async def desktop_readiness(vm: str) -> dict[str, Any]:
+        """Check cold Workstation foreground without taking focus. Point-in-time only, not boot approval."""
+        return await to_thread(engine.call, 'desktop_readiness', vm=vm)
+
+    @app.tool(annotations=read)
     async def memory_margin(vm: str, controller_mib: int = 0, seconds: int = 0) -> dict[str, Any]:
         """Observe spare MiB after optional extra controller budget for 0–120 seconds. Never authorizes boot."""
         return await to_thread(engine.call, 'memory_margin', vm=vm, controller_mib=controller_mib, seconds=seconds)

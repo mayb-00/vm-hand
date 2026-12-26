@@ -28,6 +28,10 @@
 
 启动后独立核对 `-seat` 无用户与 `-logon` 的 Explorer=0、LogonUI=1，验证时钟并发原生安全注意命令，核对空框、每步掩码和进程窗口后才允许提交。`-signin.display` 的 submitted 只证明发出，不代表登录成功。之后仍须通过常规十步流程中的匹配账户 WTS、Explorer、真实输入桌面、普通权限令牌和工作包运行前后核验。`experiment_report.console_login` 仅在额外证据一致时给出 `observed_transition`。既有解锁桌面没有该证据时为 `not_recorded`。在实机上已验证无人登录到解锁的完整冷流程；UIA 桌面示例通过不代表所有应用均兼容。
 
+## 冷启动前台就绪检查
+
+`desktop_readiness(vm)` 只检查冷态、内存与当前 Workstation 目标窗口及工具栏，不选中窗口、不模拟输入、不申请操作权限。`foreground_preflight=true` 只代表这一次预检；实际启动仍须完整重新采样和核验。非目标前台返回 `operator_select_target` 时，等待操作者在 Workstation 里选择该虚拟机后再做预检，不反复抢焦点，不把新预检当作旧请求的重试许可。Windows 的 [前台窗口](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getforegroundwindow) 在切换时可能为空，[设置前台](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setforegroundwindow) 即便符合列出的条件也可能被系统拒绝。
+
 ## 区分冷启动与挂起恢复
 
 `python -I operator/console.py --config <只读策略> --baseline <当前节点> lab` 仅核对专用运行环境。仅在实验空闲、无其他控制器、前台为目标英文 Workstation 窗口时，另加 `--open-settings` 可引导本机操作者进入厂商的 Options → Autologin 页。它在该页停止，不触碰启用、禁用、账户、密码或确认控件，也不通过 MCP 暴露。`configured` 仅反映该页当前提供的操作，不证明实际登录。若条件不符，检查原窗口，不重试或发送通用按键。持久自动登录可能改变凭据保存和控制台访问边界，不应由实验请求隐含授权。

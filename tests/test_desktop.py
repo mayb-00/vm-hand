@@ -81,6 +81,34 @@ class DesktopTests(unittest.TestCase):
         finally:
             switch(original)
 
+    @unittest.skipUnless(__import__('os').name == 'nt', 'Windows DPI context')
+    def test_cold_readiness_checks_toolbar_without_dispatch(self):
+        import ctypes as c
+        from vmhand.panel import bind
+        from vmhand.workstation import Workstation
+        query=bind(c.windll.user32,'GetThreadDpiAwarenessContext',c.c_void_p)
+        original=query()
+        for denied in (False,True):
+            backend=Mock();backend.vmrun.return_value=b'Total running VMs: 0'
+            backend.status.return_value={'power':'off'}
+            ui=Mock();ui.frame=1;ui.visible.return_value=[2];ui.cls.return_value='wui.unibar.Toolbar'
+            ui.verify.return_value=[]
+            if denied:ui.verify.side_effect=Denied('foreground_changed')
+            ui.entry.side_effect=lambda:Desktop.entry(ui)
+            with patch('vmhand.desktop.Desktop',return_value=ui),patch('vmhand.desktop.toolbar_point') as point, \
+                    patch('vmhand.panel.verify_config'),patch('vmhand.saved.require_cold'), \
+                    patch('vmhand.workstation.available_mib',return_value=9200):
+                def observe():Workstation.desktop_start(backend,Mock(min_free_mib=8192),execute=False,resume=False)
+                if denied:
+                    with self.assertRaisesRegex(Denied,'foreground_changed'):observe()
+                    point.assert_not_called()
+                else:
+                    observe();point.assert_called_once_with(ui.u,2)
+                ui.entry.assert_called_once();ui.verify.assert_called_once();ui.close.assert_called_once()
+                ui.start.assert_not_called();ui.post.assert_not_called();ui.move.assert_not_called()
+                ui.u.SetForegroundWindow.assert_not_called();ui.u.PostMessageW.assert_not_called()
+                backend.vmrun.assert_called_once_with('list');self.assertEqual(query(),original)
+
     def test_start_up_guest_is_not_power_on_or_firmware(self):
         for change in ('none', 'selection', 'disabled', 'identity'):
             d = Mock()

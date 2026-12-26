@@ -132,7 +132,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'memory_margin', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'ui_map', 'probe_options', 'plan_field', 'plan_checkbox', 'plan_research', 'research_report', 'plan_study', 'study_result', 'plan_form', 'form_result', 'verify_restoration', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'verify_adaptation', 'deliver_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'memory_margin', 'desktop_readiness', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'installation_result', 'ui_map', 'probe_options', 'plan_field', 'plan_checkbox', 'plan_research', 'research_report', 'plan_study', 'study_result', 'plan_form', 'form_result', 'verify_restoration', 'diagnose', 'wait_experiment', 'experiment_status', 'pursue_goal', 'follow_goal', 'verify_adaptation', 'deliver_goal', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -253,6 +253,27 @@ class Engine:
         return {'targets': [{'vm': t.name, 'allowed': list(t.actions),
                              **({'experiment_id': t.experiment} if t.experiment else {})}
                             for t in self.policy.targets.values()]}
+
+    def desktop_readiness(self, vm):
+        """Check, never acquire, foreground for the selected cold guest."""
+        self.policy.current()
+        target=self.policy.target(vm)
+        hold=self.policy.state/(vm+'.hold')
+        require(not os.path.lexists(hold),'held')
+        reason=None
+        try:
+            self.backend.desktop_start(target,execute=False,resume=False)
+        except Denied as exc:
+            if exc.args not in (('needs_workstation_foreground',),('foreground_changed',),
+                                ('active_vm_mismatch',),('low_memory',),('boot_state_changed',)):
+                raise
+            reason=exc.args[0]
+        self.policy.current()
+        require(not os.path.lexists(hold),'held')
+        step='fresh_preflight' if reason is None else ('check_power' if reason=='boot_state_changed' else
+             'check_memory' if reason=='low_memory' else 'operator_select_target')
+        return dict(vm=vm,foreground_preflight=reason is None,reason=reason,next_step=step,
+                    fresh_window_required=True,boot_authorized=False,dispatched=False)
 
     def memory_margin(self, vm, controller_mib=0, seconds=0):
         """Observe headroom without creating a hold or authorizing any later operation."""

@@ -10,7 +10,7 @@ def main():
     parser = argparse.ArgumentParser(prog='vm-hand', allow_abbrev=False)
     parser.add_argument('--config', type=Path, required=True)
     commands = parser.add_subparsers(dest='tool', required=True)
-    for name, fields in {'serve': (), 'inventory': (), 'guide': ('vm', 'goal'), 'memory_margin': ('vm',), 'inspect': ('vm',), 'probe': ('vm',), 'guest_panel': ('vm',),
+    for name, fields in {'serve': (), 'inventory': (), 'guide': ('vm', 'goal'), 'memory_margin': ('vm',), 'desktop_readiness': ('vm',), 'inspect': ('vm',), 'probe': ('vm',), 'guest_panel': ('vm',),
                          'guest_ping': ('vm',), 'guest_status': ('vm',),
                          'restore_review': ('vm', 'anchor', 'safety'),
                          'plan': ('vm', 'action'), 'apply': ('vm', 'action', 'request_id'),
