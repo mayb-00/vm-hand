@@ -63,7 +63,11 @@ internal static class SurfaceCheck {
                     string description=window.DescribeControls();
                     CheckDescription(description);
                     if (description!=window.DescribeControls()) return 6;
-                    if (window.ReadLabel(104)!="Ready" || window.ControlIds("Edit").Length!=1) return 3;
+                    if (window.ReadLabel(104)!="Ready" || window.ControlIds("Edit").Length!=2) return 3;
+                    Reject(delegate { window.ProbeField("Ready","VMHand-Check"); });
+                    Reject(delegate { window.ProbeField("Search & check","private"); });
+                    window.ProbeField("Search & check","VMHand-Example42");
+                    Reject(delegate { window.ProbeField("Search & check","VMHand-Overwrite"); });
                     Reject(delegate { window.FillEmpty(105,"private"); });
                     Reject(delegate { window.Invoke(106,"Convert"); });
                     Reject(delegate { window.Invoke(107,"Convert"); });

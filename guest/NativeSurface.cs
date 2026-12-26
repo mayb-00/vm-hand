@@ -282,9 +282,41 @@ namespace VmHand.Sdk {
             IntPtr h=Find(id,"Static");Check((GetWindowLong(h,-16)&31)<=2);
             string value=Text(h);Check(Find(id,"Static")==h && Text(h)==value);return value;
         }
-        public void FillEmpty(int id,string value) {
+        static string VisibleLabel(string raw,int style) {
+            if ((style&0x80)!=0) return raw; // SS_NOPREFIX
+            var result=new StringBuilder();
+            for (int i=0;i<raw.Length;i++) {
+                if (raw[i]=='&') { i++;Check(i<raw.Length); }
+                result.Append(raw[i]);
+            }
+            return result.ToString();
+        }
+        IntPtr LabeledEdit(string label) {
+            Guard();IntPtr caption=Zero;
+            foreach (var h in Windows(root)) {
+                if (Class(h)!="Static" || (GetWindowLong(h,-16)&31)>2) continue;
+                if (VisibleLabel(Text(h),GetWindowLong(h,-16))==label) { Check(caption==Zero);caption=h; }
+            }
+            Check(caption!=Zero && IsWindowEnabled(caption));
+            var edit=GetWindow(caption,2); // Immediate next sibling, not the next arbitrary edit.
+            Check(Owned(edit) && GetParent(edit)==root && Shown(edit) && Class(edit)=="Edit");
+            Check(Find(GetDlgCtrlID(edit),"Edit")==edit && GetWindow(caption,2)==edit);
+            Check((GetWindowLong(edit,-16)&0x824)==0 && Send(edit,0xd2,0,Zero)==Zero);
+            Guard();return edit;
+        }
+        public void ProbeField(string label,string sample) {
+            Check(!String.IsNullOrWhiteSpace(label) && label.Length<=100 &&
+                Regex.IsMatch(sample,@"\AVMHand-[A-Za-z0-9]{1,24}\z"));
+            IntPtr edit=LabeledEdit(label);int id=GetDlgCtrlID(edit);
+            Check(LabeledEdit(label)==edit);
+            FillVerified(id,sample,edit);
+            Thread.Sleep(200);
+            Check(LabeledEdit(label)==edit && Text(edit)==sample);
+        }
+        public void FillEmpty(int id,string value) { FillVerified(id,value,Zero); }
+        void FillVerified(int id,string value,IntPtr required) {
             Check(value.Length>0 && value.Length<=256 && !Regex.IsMatch(value,@"[\x00-\x1f\x7f]"));
-            var h=Find(id,"Edit");
+            var h=Find(id,"Edit");Check(required==Zero || required==h);
             for (int pass=0;pass<2;pass++) Check(Find(id,"Edit")==h && (GetWindowLong(h,-16)&0x820)==0 &&
                 Send(h,0xd2,0,Zero)==Zero && Text(h)=="");
             IntPtr data=Marshal.StringToHGlobalUni(value);

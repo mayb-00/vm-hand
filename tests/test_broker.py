@@ -216,6 +216,10 @@ baseline = 2
         result = Engine(load(self.cfg)).job_result('test','project01-run')
         self.assertEqual(result['exit_code'],0)
         self.assertNotIn('local-only',str(result))
+        from vmhand import workspace
+        policy=self.engine.policy
+        local,_=workspace.report(policy,policy.target('test'),'project01')
+        self.assertNotIn('exit_code',local)
         output = self.engine.policy.state/'test.project01.report'
         evidence = output.read_bytes()
         output.write_bytes(b'changed')

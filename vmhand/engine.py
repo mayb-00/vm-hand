@@ -110,7 +110,7 @@ class Engine:
 
     def call(self, tool, **args):
         try:
-            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'diagnose', 'wait_experiment', 'experiment_status', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
+            require(tool in ('inventory', 'guide', 'inspect', 'probe', 'wait', 'plan', 'apply', 'receipt', 'reconcile', 'collect_results', 'experiment_report', 'plan_field', 'diagnose', 'wait_experiment', 'experiment_status', 'run_experiment', 'stop_experiment', 'guest_panel', 'guest_ping', 'guest_status', 'job_result', 'restore_review', 'baseline_check'), 'unknown_tool')
             result = getattr(self, tool)(**args)
             if tool == 'apply' and result['stage'] != 'verified':
                 return {'ok': False, 'reason': 'prior_not_verified', **result}
@@ -127,6 +127,10 @@ class Engine:
             return {'ok': False, 'reason': 'invalid_input'}
         except Exception:
             return {'ok': False, 'reason': 'local_error'}
+
+    def plan_field(self, vm, experiment_id, label):
+        from .controls import plan_field
+        return plan_field(self,vm,experiment_id,label)
 
     def diagnose(self, vm, experiment_id):
         from .diagnostics import diagnose
@@ -235,7 +239,9 @@ class Engine:
             require(not cross_check and prior['stage'] == 'verified' and prior['scope'] == 'bound'
                     and request_id.endswith(suffix), 'no_job_result')
             summary, sha = workspace.report(self.policy, target, request_id[:-len(suffix)], action=prior['action'])
-            return dict(**prior, **summary, source='local', verified=True, report_sha256=sha)
+            # The pinned helper only acknowledges the wrapper after Experiment.exe exits zero.
+            # The report digest by itself says nothing about execution or nested programs.
+            return dict(**prior, **summary, source='local', verified=True, report_sha256=sha, exit_code=0)
         if prior['action'] == 'workspace_pull':
             require(not cross_check and prior['stage'] == 'verified' and prior['scope'] == 'bound'
                     and request_id.endswith('-pull'), 'no_job_result')
@@ -452,6 +458,10 @@ class Engine:
                             require(saved.freeze(target.vmx) == snapshot, 'saved_state_changed')
                         else:
                             saved.require_cold(target.vmx)
+                    if action in ('desktop_start','desktop_resume'):
+                        # The original menu preflight predates the entire headroom window.
+                        # A changed foreground is a refusal, not an attempted start.
+                        self.backend.desktop_start(target,execute=False,resume=action=='desktop_resume')
                     if action in ('shutdown', 'suspend'):
                         require(self.backend.tools(target) == 'running', 'tools_not_ready')
                     self.policy.current()

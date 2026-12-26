@@ -1,5 +1,7 @@
 """Strict projection of a launched GUI. IDs alone are not action authorizations."""
 from collections import Counter
+import io
+from zipfile import ZipFile, ZIP_STORED, BadZipFile
 import hashlib
 import re
 
@@ -39,3 +41,47 @@ def verified(engine,vm,key,report):
         raw=stream.read(4609)
     require(len(raw)==report['report_bytes'] and hashlib.sha256(raw).hexdigest()==report['report_sha256'],'report_mismatch')
     return decode(raw)
+
+
+def target_digest(blob):
+    try:
+        with ZipFile(io.BytesIO(blob)) as archive:
+            entries=archive.infolist()
+            require(len(entries)==3 and {x.filename for x in entries}=={'Target.exe','approved.sha256','Experiment.exe'}
+                    and all(x.compress_type==ZIP_STORED and 0<x.file_size==x.compress_size<=len(blob)
+                            and x.orig_filename==x.filename and not x.flag_bits&1 for x in entries), 'invalid_discovery_bundle')
+            require(archive.getinfo('approved.sha256').file_size==64,'invalid_discovery_bundle')
+            digest=hashlib.sha256(archive.read('Target.exe')).hexdigest()
+            require(archive.read('approved.sha256')==digest.encode('ascii'),'invalid_discovery_bundle')
+            return digest
+    except BadZipFile:
+        require(False,'invalid_discovery_bundle')
+
+
+def plan_field(engine,vm,experiment_id,label):
+    """Draft only. Never write a file, register an invitation or dispatch a command."""
+    from .workspace import LIMIT,paths
+    import unicodedata
+    require(isinstance(label,str) and 1<=len(label)<=100 and label.strip()==label and
+            unicodedata.normalize('NFC',label)==label and all(c.isprintable() and ord(c)<=0xffff for c in label),
+            'invalid_field_label')
+    proof=engine.experiment_report(vm,experiment_id)
+    status=proof['experiment']
+    require(not proof['review_required'] and status.get('contract')==CONTRACT and
+            status.get('execution')=='interactive','verified_discovery_required')
+    rows=status['controls']
+    pairs=[(a['index'],b['index']) for a,b in zip(rows,rows[1:]) if a['role']=='label' and b['role']=='edit'
+           and a['parent']==b['parent']==0 and a['enabled'] and b['enabled'] and not b['duplicate']
+           and 1<=b['control_id']<=65535]
+    require(pairs,'no_field_candidates')
+    path=paths(engine.policy,engine.policy.target(vm),experiment_id)[0]
+    with checked_path(str(path)).open('rb') as stream:
+        data=stream.read(LIMIT+1)
+    require(len(data)<=LIMIT and hashlib.sha256(data).hexdigest()==proof['archive_sha256'],'workspace_mismatch')
+    target=target_digest(data)
+    projection=status['report_sha256']
+    sample='VMHand-'+projection[:12]
+    plan=f'projection\tTarget.exe\t{target}\t{projection}\nprobe-field\t{label}\t{sample}\n'
+    require(engine.experiment_report(vm,experiment_id)==proof,'ledger_changed')
+    return dict(dispatched=False,requires_review=True,match='not_tested',candidate_pairs=[list(pair) for pair in pairs],
+                target_sha256=target,surface_tsv=plan,expected_report_sha256=hashlib.sha256(b'field-verified\n').hexdigest())

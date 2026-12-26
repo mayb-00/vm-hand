@@ -48,13 +48,14 @@ internal static class SurfaceDemo {
     static int Main() {
         var wc=new WindowClass {name="SurfaceDemo",proc=callback,instance=GetModuleHandle(null)};
         if (RegisterClass(ref wc)==0) return 1;
-        root=CreateWindowEx(0,wc.name,"Case converter",0xc80000,0,0,340,350,IntPtr.Zero,IntPtr.Zero,wc.instance,IntPtr.Zero);
+        root=CreateWindowEx(0,wc.name,"Case converter",0xc80000,0,0,340,422,IntPtr.Zero,IntPtr.Zero,wc.instance,IntPtr.Zero);
         if (root==IntPtr.Zero) return 2;
         entry=Add("Edit","",0,101,12);Add("Button","Uppercase",3,102,44);
         run=Add("Button","Convert",0,103,76);status=Add("Static","Ready",0,104,108);
         Add("Edit","",32,105,140);Add("Button","Convert",0,106,172);Add("Button","Convert",0,106,204);
         Add("Button","Convert",0x08000000,107,236);Add("Button","Convert",0x1000000,108,268);
         mode=Add("ComboBox","",3,109,299);
+        Add("Static","&Search && check",0,110,328);Add("Edit","",0,111,355);
         foreach (string option in new string[]{"Other","Plain","Other"})
             if (SendMessage(mode,0x143,IntPtr.Zero,option).ToInt64()<0) return 5;
         if (SetTimer(root,(UIntPtr)1,15000,IntPtr.Zero)==UIntPtr.Zero) return 4;

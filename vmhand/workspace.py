@@ -156,7 +156,7 @@ def report(policy, vm, key, *, create=False, action='workspace_run'):
     require(stamp.is_file(), 'missing_report_proof')
     with checked_path(str(stamp)).open('rb') as stream:
         require(stream.read(33) == proof_bytes, 'report_mismatch')
-    return dict(**summary, report_bytes=len(data), exit_code=0), result_hash
+    return dict(**summary, report_bytes=len(data)), result_hash
 
 
 def check_entry(original):

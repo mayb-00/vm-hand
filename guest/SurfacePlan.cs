@@ -11,7 +11,7 @@ static class SurfacePlan {
     const int WindowWaitMs=5000, LabelWaitMs=1000, TotalWaitMs=15000;
     static readonly Encoding Utf8=new UTF8Encoding(false,true);
     sealed class Step {
-        public string Kind, Value;
+        public string Kind, Value, Label;
         public int Id, Index;
     }
     sealed class Plan {
@@ -69,6 +69,12 @@ static class SurfacePlan {
                 plan.Window=row;
                 continue;
             }
+            if (row[0]=="probe-field") {
+                Check(lines.Length==2 && plan.Window[0]=="projection" && row.Length==3 && row[1].Length<=100 &&
+                      Regex.IsMatch(row[2],@"\AVMHand-[A-Za-z0-9]{1,24}\z"));
+                plan.Steps[0]=new Step { Kind=row[0],Label=row[1],Value=row[2] };
+                return plan;
+            }
             Check(row.Length==(row[0]=="choose" ? 4 : 3));
             var step=new Step { Kind=row[0], Id=Number(row[1],1,65535), Value=row[row.Length-1] };
             string role=step.Kind;
@@ -109,6 +115,9 @@ static class SurfacePlan {
                 // On identity loss, never attempt a fallback close or input.
                 foreach (var step in plan.Steps) {
                     switch(step.Kind) {
+                        case "probe-field":
+                            app.ProbeField(step.Label,step.Value);
+                            result.Append("field-verified\n");break;
                         case "fill": app.FillEmpty(step.Id,step.Value);break;
                         case "choose": app.Choose(step.Id,step.Index,step.Value);break;
                         case "select": app.Select(step.Id,step.Value);break;

@@ -9,6 +9,37 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual([n['duplicate'] for n in result],[True,False,True,False])
         self.assertEqual(result[1]['role'],'edit')
 
+    def test_draft_is_bound_to_bundle_and_not_a_dispatch(self):
+        from hashlib import sha256
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock,patch
+        from zipfile import ZipFile
+        from vmhand.controls import CONTRACT,plan_field
+        path=Path(self.enterContext(TemporaryDirectory())).resolve()/'demo.zip'
+        target=sha256(b'app').hexdigest()
+        with ZipFile(path,'w') as bundle:
+            bundle.writestr('Experiment.exe',b'runner')
+            bundle.writestr('Target.exe',b'app')
+            bundle.writestr('approved.sha256',target)
+        self.enterContext(patch('vmhand.workspace.paths',return_value=(path,None,None)))
+        rows=decode(b'VHC1\n1 0 4 label 1 0\n2 0 5 edit 1 0\n')
+        e=Mock()
+        e.experiment_report.return_value=dict(review_required=False,archive_sha256=sha256(path.read_bytes()).hexdigest(),
+            experiment=dict(contract=CONTRACT,execution='interactive',controls=rows,report_sha256='c'*64))
+        draft=plan_field(e,'lab','survey01','Search')
+        self.assertEqual(draft['target_sha256'],target)
+        self.assertEqual(draft['candidate_pairs'],[[1,2]])
+        self.assertFalse(draft['dispatched'])
+        self.assertIn('probe-field\tSearch\tVMHand-'+'c'*12+'\n',draft['surface_tsv'])
+        e.apply.assert_not_called()
+        for label in ['','\nnext','A\tB','a\u200b','a'*101]:
+            with self.assertRaises(Denied):
+                plan_field(e,'lab','survey01',label)
+        path.write_bytes(b'drift')
+        with self.assertRaisesRegex(Denied,'workspace_mismatch'):
+            plan_field(e,'lab','survey01','Search')
+
     def test_reject_inconsistent_or_sensitive_output(self):
         for rows in (b'',b'1 0 1 edit 1 0',b'1 0 1 password 1 0\n',b'1 0 1 edit 1 0 private\n',
                      b'1 0 2147483648 edit 1 0\n',b'1 0 1 checkbox 1 1\n',b'1 1 1 list 1 0\n',

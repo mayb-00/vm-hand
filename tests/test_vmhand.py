@@ -151,6 +151,19 @@ class Operations(TestCase):
         self.assertTrue(self.apply('resume')['prior'])
         self.assertEqual(self.fake.calls, ['resume'])
 
+    def test_lost_foreground_after_memory_window_blocks_before_dispatch(self):
+        from dataclasses import replace
+        from vmhand.policy import Denied
+        target=replace(self.policy.target('lab'),actions=('desktop_start',),pipe='a'*32)
+        self.engine=Engine(replace(self.policy,targets={'lab':target}),self.fake)
+        with patch.object(self.fake,'desktop_start',create=True) as gui,patch('vmhand.engine.headroom') as gate:
+            gate.side_effect=lambda _:setattr(gui,'side_effect',Denied('needs_workstation_foreground'))
+            response=self.apply('desktop_start')
+        self.assertEqual(response['reason'],'needs_workstation_foreground')
+        self.assertEqual(response['stage'],'blocked')
+        self.assertFalse(self.fake.calls)
+        self.assertFalse(self.engine.inspect('lab')['held'])
+
     def test_desktop_resume_rejects_changed_saved_state(self):
         from dataclasses import replace
         vmx = self.saved_fixture()
@@ -580,7 +593,7 @@ class Transport(TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','collect_results','experiment_report','diagnose','wait_experiment','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
+                self.assertEqual({t.name for t in tools}, {'inventory','guide','inspect','probe','wait','plan','receipt','reconcile','collect_results','experiment_report','plan_field','diagnose','wait_experiment','experiment_status','job_result','restore_review','baseline_check'} | ({'apply'} if actions else set()))
                 result = await session.call_tool('inventory', {})
                 self.assertFalse(result.isError)
                 cli = subprocess.run([sys.executable, *args, 'inventory'], check=True, capture_output=True, timeout=15)
