@@ -10,6 +10,9 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
+#if USE_PRODUCT && !EXTENDED_LAUNCH
+#error Installed use requires extended launch evidence
+#endif
 internal static class MsiRoundtrip {
     [DllImport("msi.dll",CharSet=CharSet.Unicode)] static extern uint MsiEnumProductsEx(string product,string sid,uint contexts,uint index,StringBuilder id,out uint context,StringBuilder user,ref uint size);
     [DllImport("msi.dll",CharSet=CharSet.Unicode)] static extern uint MsiGetProductInfoEx(string product,string sid,uint context,string property,StringBuilder value,ref uint size);
@@ -101,31 +104,66 @@ internal static class MsiRoundtrip {
         }
         throw new InvalidDataException(); // EOF unconfirmed
     }
-    // A fresh stdout pipe and no arguments. Never kill on timeout.
+    // Fixed observation boundaries, never exception data. Only used for phase 3 review.
+    static string boundary="initial_identity";
+    sealed class Reader {
+        readonly System.Threading.Thread thread;
+        string value;
+        internal Reader(Stream pipe) {
+            thread=new System.Threading.Thread(delegate() {
+                try { value=ReadOutput(pipe); } catch { /* EOF unconfirmed */ }
+            });
+            thread.IsBackground=true;thread.Start();
+        }
+        internal string Finish(int wait) {
+            Check(thread.Join(wait) && value!=null);return value;
+        }
+    }
+    // Console subsystem launches may introduce an extra process into the job.
+    // This checks only the subsystem of an already reviewed and pinned PE, not PE validity.
+    internal static void RequireGui(Stream image) {
+        var reader=new BinaryReader(image,Encoding.ASCII,true);
+        image.Position=0;Check(reader.ReadUInt16()==0x5a4d);
+        image.Position=60;int pe=reader.ReadInt32();Check(pe>=64 && pe<=image.Length-94);
+        image.Position=pe;Check(reader.ReadUInt32()==0x4550);
+        image.Position=pe+20;Check(reader.ReadUInt16()>=70);
+        image.Position=pe+24;int magic=reader.ReadUInt16();Check(magic==0x10b || magic==0x20b);
+        image.Position=pe+24+68;Check(reader.ReadUInt16()==2);
+    }
+    // Do not depend on inherited console handles in a GUI runner. Never kill on timeout.
     static bool Use(string[] f,string user,string folder) {
         if(Clock.ElapsedMilliseconds>=18000) return false;
+        boundary="open_image";
         string path=Path.Combine(folder,f[6]);
-        using(var image=File.OpenRead(path))
-        using(var counts=new ProcessCounts()) {
+        using(var image=File.OpenRead(path)) {
             Check(image.Length<=1048576 && Hash(image)==f[7]);Observe(f,user,folder,true);
+            boundary="subsystem";RequireGui(image);
+            boundary="job_setup";
+            using(var counts=new ProcessCounts()) return RunApproved(f,path,folder,counts);
+        }
+    }
+    static bool RunApproved(string[] f,string path,string folder,ProcessCounts counts) {
+            boundary="start";
             var info=new ProcessStartInfo(path) {UseShellExecute=false,WorkingDirectory=folder,
-                RedirectStandardOutput=true,CreateNoWindow=true};
-            int wait=Budget(21500,3000);
+                RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true};
+            Budget(18500,1);
             using(var child=Process.Start(info)) {
                 Check(child!=null);
-                string output=null;
-                var reader=new System.Threading.Thread(delegate() {
-                    try { output=ReadOutput(child.StandardOutput.BaseStream); }
-                    catch { /* EOF unconfirmed */ }
-                });
-                reader.IsBackground=true;reader.Start();
-                Check(child.WaitForExit(wait));
-                Check(reader.Join(250) && output!=null);
+                boundary="pipes";
+                child.StandardInput.BaseStream.Close(); // no StreamWriter preamble
+                var output=new Reader(child.StandardOutput.BaseStream);
+                var error=new Reader(child.StandardError.BaseStream);
+                boundary="exit_wait";
+                Check(child.WaitForExit(Budget(21500,3000)));
+                boundary="stdout_eof";
+                string digest=output.Finish(Budget(22000,500));
+                boundary="stderr_eof";
+                string stderr=error.Finish(Budget(22000,500));
+                boundary="cohort";
                 System.Threading.Thread.Sleep(250);
                 Check(counts.Sample()=="0 1");
-                return child.ExitCode==0 && output==f[8];
+                return child.ExitCode==0 && digest==f[8] && stderr=="";
             }
-        }
     }
 #elif EXTENDED_LAUNCH
     const string Header="VHM2";
@@ -181,7 +219,10 @@ internal static class MsiRoundtrip {
 #endif
                 } catch(Exception) { during=null; }
 #if USE_PRODUCT
+                // False: no start or confirmed exit + EOFs + empty cohort, but no business match.
+                // An exception does not establish safe removal; keep phase 3 for operator review.
                 bool used=during!=null && installed!=null && Use(f,user,folder);
+                boundary="final_identity";
 #endif
                 // A telemetry failure must not suppress approved removal of a still verified product.
                 Observe(f,user,folder,true);
@@ -200,7 +241,13 @@ internal static class MsiRoundtrip {
 #endif
                 result+="\n";
             }
-        } catch { result=String.Format(CultureInfo.InvariantCulture,Header+" review {0} {1} {2}\n",phase,install,remove); }
+        } catch {
+            string detail="";
+#if USE_PRODUCT
+            if(phase==3) detail=" "+boundary;
+#endif
+            result=String.Format(CultureInfo.InvariantCulture,Header+" review {0} {1} {2}{3}\n",phase,install,remove,detail);
+        }
         return result;
     }
 }

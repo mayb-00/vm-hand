@@ -39,6 +39,9 @@ def decode_roundtrip(raw):
         result['use']=dict(exit_code=0,job_active_after_exit=0,job_total=1,stdout_sha256=digest[:-1].decode('ascii'))
         return result
     extended=raw.startswith(b'VHM2 ')
+    detail=re.fullmatch(rb'VHM3 review 3 0 -1 (initial_identity|open_image|subsystem|job_setup|start|pipes|exit_wait|stdout_eof|stderr_eof|cohort|final_identity)\n',raw)
+    if detail:
+        return dict(decode_roundtrip(b'VHM3 review 3 0 -1\n'),last_boundary=detail[1].decode('ascii'))
     fault = re.fullmatch(rb'VHM[123] review ([0-5]) (-1|0|[1-9][0-9]{0,9}) (-1|0|[1-9][0-9]{0,9})\n',raw)
     if fault:
         phase,install,remove=map(int,fault.groups())

@@ -44,6 +44,18 @@ class MsiTests(unittest.TestCase):
                     EXTENDED.replace(b'VHM2',b'VHM1'),ROUNDTRIP.replace(b'VHM1',b'VHM2')):
             with self.assertRaises(Denied):decode_roundtrip(bad)
 
+    def test_use_review_reports_only_fixed_pre_removal_boundaries(self):
+        old=b'VHM3 review 3 0 -1'
+        self.assertNotIn('last_boundary',decode_roundtrip(old+b'\n'))
+        for name in 'initial_identity open_image subsystem job_setup start pipes exit_wait stdout_eof stderr_eof cohort final_identity'.split():
+            raw=old+b' '+name.encode()+b'\n'
+            result=decode_roundtrip(raw)
+            self.assertEqual(result['last_boundary'],name)
+            self.assertEqual(result['outcome'],'review');self.assertIsNone(result['remove_exit'])
+            for invalid in (raw.replace(b'VHM3',b'VHM2'),raw.replace(b'3 0 -1',b'5 0 0'),raw+b'\n',
+                            raw.replace(b'3 0 -1',b'3 0 0'),old+b' error\n',raw[:-1]+b' extra\n'):
+                with self.assertRaises(Denied):decode_roundtrip(invalid)
+
     def test_installed_use_requires_verified_business_output_and_empty_job(self):
         from vmhand.installation import use_contract
         raw=use_contract('a'*64)
@@ -106,6 +118,57 @@ class MsiTests(unittest.TestCase):
                 with self.assertRaisesRegex(Denied,'business_output_mismatch'):installation_result(e,'lab','example01')
 
     @unittest.skipUnless(os.name=='nt','Windows .NET Framework compiler')
+    def test_gui_parent_and_synthetic_stdio_child_only(self):
+        root=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        guest=Path(__file__).resolve().parents[1]/'guest'
+        csc=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+        # Only the launch path and anonymous non-terminating job. No installer or product entry point.
+        code=(guest/'MsiRoundtrip.cs').read_text()
+        pipes=code[code.index('    static readonly Stopwatch Clock'):code.index('    // Do not depend')]
+        run=code[code.index('    static bool RunApproved'):code.index('#elif EXTENDED_LAUNCH')]
+        self.assertIn('counts.Sample()',run);self.assertNotIn('msiexec',pipes+run)
+        run=run.replace('Check(counts.Sample()=="0 1");','string sample=counts.Sample(); boundary+=" "+sample;Check(sample=="0 1");')
+        src=root/'Test.cs';child=root/'Child.exe';parent=root/'Parent.exe'
+        src.write_text('''using System;
+class Child {
+    static int Main() {
+        if(Console.OpenStandardInput().ReadByte()!=-1) return 9;
+        using(var output=Console.OpenStandardOutput()) output.WriteByte(42);
+        return 0;
+    }
+}''',encoding='ascii')
+        subprocess.run([csc,'/nologo','/target:winexe','/out:'+str(child),src],cwd=root,check=True,timeout=15)
+        subprocess.run([csc,'/nologo','/target:exe','/out:'+str(root/'Console.exe'),src],cwd=root,check=True,timeout=15)
+        src.write_text('''using System;
+using System.IO;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+class Parent {
+    static void Check(bool ok) {if(!ok) throw new InvalidDataException();}
+    static string Hash(Stream data) {
+        using(var sha=SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","").ToLowerInvariant();
+    }
+'''+pipes+run+'''
+    static int Main() {
+        var f=new string[9];f[8]="'''+hashlib.sha256(b'*').hexdigest()+'''";
+        try {
+            using(var image=File.OpenRead("Child.exe")) RequireGui(image);
+            using(var image=File.OpenRead("Console.exe")) {
+                try { RequireGui(image);return 3; } catch(InvalidDataException) {}
+            }
+            using(var counts=new ProcessCounts()) {
+                bool ok=RunApproved(f,Path.GetFullPath("Child.exe"),Environment.CurrentDirectory,counts);
+                return ok && boundary=="cohort 0 1" ? 0 : 1;
+            }
+        } catch {File.WriteAllText("boundary",boundary);return 2;}
+    }
+}''',encoding='ascii')
+        subprocess.run([csc,'/nologo','/platform:x64','/target:winexe','/out:'+str(parent),src,guest/'ProcessCounts.cs'],cwd=root,check=True,timeout=15)
+        result=subprocess.run([parent],cwd=root,timeout=10)
+        self.assertEqual(result.returncode,0,(root/'boundary').read_text() if (root/'boundary').exists() else None)
+
+    @unittest.skipUnless(os.name=='nt','Windows .NET Framework compiler')
     def test_compile_and_parse_only_never_install_on_host(self):
         root=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         guest=Path(__file__).resolve().parents[1]/'guest'
@@ -117,10 +180,12 @@ class MsiTests(unittest.TestCase):
         command=['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',guest/'msi.ps1',
                  '-Output',root/'usage','-UseReviewedProduct',spec,'-ProductSha256']
         sha=hashlib.sha256(spec.read_bytes()).hexdigest()
-        for extra in ([sha],['a'*64,'-LaunchChanges']):
+        approval=['-ApproveVerifiedRemoval',sha]
+        for extra in ([sha]+approval,['a'*64,'-LaunchChanges','-ApproveVerifiedRemoval','a'*64],
+                      [sha,'-LaunchChanges'],[sha,'-LaunchChanges','-ApproveVerifiedRemoval','a'*64]):
             self.assertNotEqual(subprocess.run(command+extra,capture_output=True,timeout=20).returncode,0)
             self.assertFalse((root/'usage').exists())
-        subprocess.run(command+[sha,'-LaunchChanges'],check=True,timeout=20)
+        subprocess.run(command+[sha,'-LaunchChanges']+approval,check=True,timeout=20)
         source=root/'ParserTest.cs'
         source.write_text('''using System;
 using System.IO;
