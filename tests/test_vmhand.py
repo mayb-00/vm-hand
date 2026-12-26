@@ -633,6 +633,20 @@ class Evidence(TestCase):
                 with self.assertRaises(Denied):e.memory_margin('lab',*args)
             self.assertFalse(list(e.policy.state.iterdir()))
 
+    def test_bounded_fresh_streak(self):
+        values=[8400]*119+[8191]+[8510]*121
+        def sample(cap):
+            return headroom(8192,iter(values).__next__,iter(range(241)).__next__,lambda _:None,max_wait_s=cap)
+        self.assertEqual(sample(240),8510)
+        with self.assertRaisesRegex(Denied,'memory_window_expired'):sample(239)
+        for invalid in (True,120,361):
+            with self.assertRaisesRegex(Denied,'invalid_memory_wait'):sample(invalid)
+        with self.assertRaisesRegex(Denied,'sampling_gap'):
+            headroom(8192,lambda:8191,iter([0,4]).__next__,lambda _:None,max_wait_s=240)
+        def stop():raise Denied('operator_stop')
+        with self.assertRaisesRegex(Denied,'operator_stop'):
+            headroom(8192,lambda:8191,check=stop,max_wait_s=240)
+
     def test_headroom(self):
         self.assertEqual(headroom(8192, lambda: 8192, iter(range(121)).__next__, lambda _: None), 8192)
         with self.assertRaisesRegex(Denied, 'sampling_gap'):

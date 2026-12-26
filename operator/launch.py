@@ -76,6 +76,7 @@ def main():
     cli.add_argument('--source-goal-file',type=Path)
     cli.add_argument('--wait-source',type=int)
     cli.add_argument('--offer-once', action='store_true')
+    cli.add_argument('--cold-memory-wait', type=int)
     cli.add_argument('--goal-file', type=Path, help='One reviewed UTF-8 public goal, no newline')
     cli.add_argument('--interactive', action='store_true')
     cli.add_argument('--dedicated-console', type=Path)
@@ -89,6 +90,7 @@ def main():
     args = cli.parse_args()
     try:
         require(os.name == 'nt', 'windows_required')
+        require(args.cold_memory_wait is None or 121 <= args.cold_memory_wait <= 360, 'invalid_memory_wait')
         here = Path(__file__).resolve().parent
         goal_sha=None
         if args.goal_file is not None:
@@ -144,6 +146,7 @@ def main():
         if args.adapt_field is not None:
             require(engine.policy.fingerprint == info['policy_sha256'] and
                     engine.policy.profile_hash == record['profile_sha256'],'policy_changed')
+        engine.cold_memory_wait = args.cold_memory_wait
         cycle = runpy.run_path(str(here/'cycle.py'))['Cycle'](engine,args.vm,args.experiment_id,
                                                               experiment=True,expected=expected,interactive=args.interactive)
         if args.dedicated_console or args.accept_auditable_hid_profile_sha256 is not None:

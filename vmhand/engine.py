@@ -50,17 +50,29 @@ def readiness(action, status, target):
     return 'plan_first'
 
 
-def headroom(floor, read=available_mib, now=time.monotonic, sleep=time.sleep, *, check=None):
-    start = last = now()
-    low = read()
+def headroom(floor, read=available_mib, now=time.monotonic, sleep=time.sleep, *, check=None, max_wait_s=None):
+    require(max_wait_s is None or (type(max_wait_s) is int and 121 <= max_wait_s <= 360), 'invalid_memory_wait')
+    current = read()
+    first = last = now()
+    start = None
     while True:
         if check is not None:
             check()
-        require(low >= floor, 'low_memory')
-        if last - start >= 120:
-            return low
+        if max_wait_s is not None:
+            require(last-first <= max_wait_s, 'memory_window_expired')
+        if current < floor:
+            require(max_wait_s is not None, 'low_memory')
+            start = None
+        elif start is None:
+            start, low = last, current
+        else:
+            low = min(low, current)
+            if last-start >= 120:
+                return low
+        if max_wait_s is not None:
+            require(last-first < max_wait_s, 'memory_window_expired')
         sleep(1)
-        low = min(low, read())
+        current = read()
         tick = now()
         require(0 < tick - last < 4, 'sampling_gap')
         last = tick
@@ -501,7 +513,10 @@ class Engine:
                         if action in RESUME:
                             snapshot = saved.freeze(target.vmx)
                         guard = getattr(self, 'dispatch_guard', None)
-                        if guard is None:
+                        cap = getattr(self, 'cold_memory_wait', None)
+                        if cap is not None and action == 'desktop_start' and guard is not None:
+                            headroom(target.min_free_mib, check=guard, max_wait_s=cap)
+                        elif guard is None:
                             headroom(target.min_free_mib)
                         else:
                             headroom(target.min_free_mib, check=guard)
