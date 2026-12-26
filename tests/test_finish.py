@@ -51,7 +51,16 @@ class FinishTests(TestCase):
     def test_separate_approval_preserves_siblings_and_success_is_cold_only(self):
         self.assertFalse(self.job.preview()[0]['dispatched'])
         self.engine.call.assert_not_called()
-        result=self.job.run('a'*64,True)
+        import json
+        def mint(size):
+            self.restore.assert_called_once()
+            self.assertEqual(self.current,3)
+            self.assertEqual(size,32)
+            return 'd'*64
+        with patch.object(api['secrets'],'token_hex',side_effect=mint):
+            result=self.job.run('a'*64,True)
+        rows=[json.loads(row) for row in self.job.record.read_bytes().splitlines()]
+        self.assertEqual([row.get('challenge') for row in rows],[None,None,'d'*64])
         self.assertEqual(result['snapshots_preserved'],5)
         self.assertEqual(result['guest'],'not_tested')
         self.assertTrue((self.root/'4.vmsn').exists())

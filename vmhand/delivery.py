@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 
 from . import workspace
 from .experiment import INTERACTIVE, STEPS, equal, read
@@ -33,13 +34,18 @@ def recovery(engine, vm, key, sha):
         return dict(status='review',requests=[save,restore])
     child = rows[2].get('safety')
     require(type(child) is int and 0 < child <= 0xffffffff and child not in (anchor,protected),'invalid_finish')
-    equal(rows[2],dict(stage='complete',ok=True,current=anchor,safety=child,guest='not_tested'))
+    extra = {}
+    if 'challenge' in rows[2]:
+        value = rows[2]['challenge']
+        require(isinstance(value,str) and re.fullmatch('[0-9a-f]{64}',value), 'invalid_finish')
+        extra['challenge'] = value
+    equal(rows[2],dict(stage='complete',ok=True,current=anchor,safety=child,guest='not_tested',**extra))
     proof = engine.reconcile(vm,[save,restore])
     require(proof['verified']==2 and [(r['action'],r['stage']) for r in proof['results']] ==
             [('checkpoint','verified'),('cold_restore','cold_verified')],'finish_unconfirmed')
     require(read(path)==raw,'ledger_changed')
     return dict(status='cold_verified',recorded_anchor=anchor,recorded_safety=child,
-                guest_after_restore='not_tested',requests=[save,restore])
+                guest_after_restore='not_tested',requests=[save,restore],**extra)
 
 
 def login(engine, vm, key, status):

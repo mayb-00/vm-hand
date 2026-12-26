@@ -43,6 +43,18 @@ class DeliveryTests(TestCase):
         self.engine.apply.assert_not_called()
         self.engine.inspect.assert_not_called()
 
+    def test_cold_challenge_binds_summary_and_rejects_invalid_fields(self):
+        legacy=self.show(3)['summary_sha256']
+        self.rows[-1]['challenge']='a'*64
+        first=self.show(3)
+        self.assertEqual(first['recovery']['challenge'],'a'*64)
+        self.assertNotEqual(legacy,first['summary_sha256'])
+        self.rows[-1]['challenge']='b'*64
+        self.assertNotEqual(first['summary_sha256'],self.show(3)['summary_sha256'])
+        for value in (None,[],1,'a'*63,'F'*64,'b'*64+'\n'):
+            self.rows[-1]['challenge']=value
+            with self.assertRaisesRegex(Denied,'invalid_finish'):self.show(3)
+
     def test_dedicated_signin_needs_independent_evidence(self):
         from vmhand.delivery import login
         e=self.engine

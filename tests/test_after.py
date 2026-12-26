@@ -1,4 +1,5 @@
 import hashlib
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -21,6 +22,26 @@ class AfterTests(TestCase):
         _,spec,expected=prepare(e,'lab','original01')
         self.add('recheck01',{'follow.tsv':spec})
         self.results['recheck01']['experiment']['report_sha256']=expected
+        e.paths.side_effect=lambda vm,key:(self.root/(vm+'.'+key+'.jsonl'),None)
+        self.sequence=[]
+        for index,name in enumerate(('original01-return.recovery','original01.finish','recheck01.input.zip',
+                                     'recheck01-boot.jsonl','recheck01-seat.jsonl','recheck01-logon.jsonl',
+                                     'recheck01-signin.display','recheck01-run.jsonl')):
+            path=self.root/('lab.'+name)
+            if not path.exists():path.write_bytes(b'fixture')
+            self.sequence.append(path)
+            os.utime(path,(1700000000+index,)*2)
+
+    def test_reject_stale_equal_or_inverted_probe_evidence(self):
+        for index,path in enumerate(self.sequence[1:],1):
+            for delta in (1,2):
+                os.utime(path,(1700000000+index-delta,)*2)
+                with self.assertRaisesRegex(Denied,'probe_order_unverified'):
+                    check(self.e,'lab','original01','recheck01')
+            os.utime(path,(1700000000+index,)*2)
+        self.sequence[0].unlink()
+        with self.assertRaises(Denied):check(self.e,'lab','original01','recheck01')
+        self.e.apply.assert_not_called()
 
     def add(self,key,files):
         archive=self.root/('lab.'+key+'.input.zip')
@@ -31,6 +52,14 @@ class AfterTests(TestCase):
             recovery=dict(status='not_recorded'),summary_sha256=hashlib.sha256(key.encode()).hexdigest(),
             archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),validation='expected_sha256',
             experiment=dict(report_sha256='0'*64))
+
+    def test_order_changes_between_reads(self):
+        from unittest.mock import patch
+        from vmhand.after import chronology
+        order=chronology(self.e,'lab','original01','recheck01')
+        with patch('vmhand.after.chronology',side_effect=[order,order[:-1]+[(1,2,3,order[-1][-1]+1)]]):
+            with self.assertRaisesRegex(Denied,'ledger_changed'):
+                check(self.e,'lab','original01','recheck01')
 
     def test_scoped_not_disk_restore(self):
         result=check(self.e,'lab','original01','recheck01')

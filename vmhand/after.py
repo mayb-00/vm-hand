@@ -5,7 +5,7 @@ import re
 from zipfile import ZipFile, ZIP_STORED
 
 from . import workspace
-from .policy import checked_path, require
+from .policy import Denied, checked_path, require
 
 
 def member(engine,vm,key,report,name,files):
@@ -37,6 +37,26 @@ def prepare(engine,vm,key):
     return report,summary+b'\t'+fields[-1],expected
 
 
+def chronology(engine,vm,key,probe):
+    # Local clock consistency check, not a trusted timestamp. Material copied
+    # without preserving write times is insufficient for this cross-run claim.
+    journal = lambda name: engine.paths(vm,name)[0]
+    paths = [journal(key+'-return').with_suffix('.recovery'), journal(key).with_suffix('.finish'),
+             workspace.paths(engine.policy,engine.policy.target(vm),probe)[0],
+             journal(probe+'-boot'), journal(probe+'-seat'), journal(probe+'-logon'),
+             journal(probe+'-signin').with_suffix('.display'), journal(probe+'-run')]
+    evidence = []
+    for path in paths:
+        try:
+            info = checked_path(str(path)).stat()
+        except OSError:
+            raise Denied('probe_order_unavailable') from None
+        require(info.st_size > 0 and info.st_mtime_ns > 0, 'probe_order_unavailable')
+        evidence.append((info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns))
+    require(all(a[-1] < b[-1] for a,b in zip(evidence,evidence[1:])), 'probe_order_unverified')
+    return evidence
+
+
 def check(engine,vm,key,probe):
     require(probe!=key,'distinct_probe_required')
     report,spec,expected=prepare(engine,vm,key)
@@ -44,7 +64,9 @@ def check(engine,vm,key,probe):
     require(not later['review_required'] and later.get('console_login',{}).get('status')=='observed_transition' and
             later['experiment']['report_sha256']==expected and later['validation']=='expected_sha256','probe_unverified')
     require(member(engine,vm,probe,later,'follow.tsv',['Experiment.exe','follow.tsv'])==spec,'wrong_probe')
-    require(engine.experiment_report(vm,probe)==later and prepare(engine,vm,key)==(report,spec,expected),'ledger_changed')
+    order=chronology(engine,vm,key,probe)
+    require(engine.experiment_report(vm,probe)==later and prepare(engine,vm,key)==(report,spec,expected)
+            and chronology(engine,vm,key,probe)==order,'ledger_changed')
     return dict(vm=vm,experiment_id=key,probe_id=probe,original_summary=report['summary_sha256'],
                 probe_summary=later['summary_sha256'],cold_recovery='verified',fresh_login='observed',
                 watched_folder='absent',other_changes='not_tested',current_power='not_tested',dispatched=False)

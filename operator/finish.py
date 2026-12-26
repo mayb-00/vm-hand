@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import secrets
 
 from vmhand import recovery, saved
 from vmhand.engine import Engine, append
@@ -91,7 +92,10 @@ class Finish:
             require(final['current']==plan['anchor'] and final['safety']==current and
                     e.baseline_check(vm,plan['anchor'])['current'], 'review_recovery')
             protect()
-            append(stream,dict(stage='complete', **{k:v for k,v in final.items() if k!='stage'}))
+            # Mint only after cold verification. Future probe packages embed the
+            # report digest, so they cannot be prepared from a predictable plan.
+            append(stream,dict(stage='complete',challenge=secrets.token_hex(32),
+                               **{k:v for k,v in final.items() if k!='stage'}))
             return dict(**final, report_sha256=expected, snapshots_preserved=len(kept))
 
 
