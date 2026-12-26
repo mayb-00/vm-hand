@@ -1,4 +1,4 @@
-"""Offline cross-check of one precommitted discovery -> field probe experiment."""
+"""Operator and offline evidence rules for precommitted, bounded UI probes."""
 import hashlib
 import io
 import json
@@ -23,6 +23,32 @@ def read(path,limit):
     return data
 
 
+FIELD = 'probe-field'
+CHECKBOX = 'disposable-checkbox'
+
+
+def terms(operation):
+    require(operation in (FIELD,CHECKBOX),'invalid_adaptation')
+    if operation==CHECKBOX:
+        return dict(schema='vmhand-checkbox-contract-1',operation=operation,
+                    selection='unique-enabled-checkbox',disposable_target=True,
+                    transition='off-on-off',max_toggles=2)
+    return dict(schema='vmhand-field-contract-1',operation=operation,selection='one-empty-labeled-edit')
+
+
+def recipe(engine,vm,source,label,operation):
+    """The operation comes only from the reviewed contract, never the observed UI."""
+    terms(operation)
+    if operation==CHECKBOX:
+        draft=controls.plan_checkbox(engine,vm,source,label)
+        files=[('approved.sha256',draft['target_sha256'].encode('ascii')),
+               ('checkbox.tsv',draft['checkbox_tsv'].encode())]
+        return draft,files,dict(candidate_index=draft['candidate_index'],transition='off-on-off')
+    draft=controls.plan_field(engine,vm,source,label)
+    require(len(draft['candidate_pairs'])==1,'selection_not_unique')
+    return draft,[('surface.tsv',draft['surface_tsv'].encode())],dict(pair=draft['candidate_pairs'][0])
+
+
 def collect(engine,vm,key,goal,source_goal,approved):
     target=engine.policy.target(vm)
     request=engine.paths(vm,key)[0]
@@ -32,17 +58,19 @@ def collect(engine,vm,key,goal,source_goal,approved):
             record.pop('contract_sha256')==approved and sha(canonical(record))==approved,'approval_mismatch')
     require(read(request.with_suffix('.continuation'),65)==(approved+'\n').encode('ascii'),'invalid_continuation')
     source=record['source']
-    require(record['schema']=='vmhand-field-contract-1' and record['vm']==vm and record['experiment_id']==key and
+    operation=record['operation']
+    constraints=terms(operation)
+    require(all(canonical(record.get(k))==canonical(v) for k,v in constraints.items()) and
+            record['vm']==vm and record['experiment_id']==key and
             source!=key and record['goal_sha256']==mission.fingerprint(goal) and
-            record['source_goal_sha256']==mission.fingerprint(source_goal) and record['operation']=='probe-field' and
-            record['selection']=='one-empty-labeled-edit' and record['execution']=='interactive' and
-            record['max_actions']==1,'invalid_adaptation')
+            record['source_goal_sha256']==mission.fingerprint(source_goal) and record['execution']=='interactive' and
+            type(record['max_actions']) is int and record['max_actions']==1,'invalid_adaptation')
     before=mission.follow(engine,vm,source,source_goal)
     after=mission.follow(engine,vm,key,goal)
     require(before['next_step']==after['next_step']=='deliver' and
             after['mode']==('dedicated' if record['console_digest'] else 'interactive'),'mission_mismatch')
-    draft=controls.plan_field(engine,vm,source,record['label'])
-    require(len(draft['candidate_pairs'])==1 and draft['target_sha256']==record['target_sha256'] and
+    draft,files,selection=recipe(engine,vm,source,record['label'],operation)
+    require(draft['target_sha256']==record['target_sha256'] and
             before['report']['archive_sha256']==record['source_archive'],'invalid_discovery_bundle')
     path=workspace.paths(engine.policy,target,key)[0]
     data=read(path,workspace.LIMIT)
@@ -50,22 +78,22 @@ def collect(engine,vm,key,goal,source_goal,approved):
     require(digest==after['report']['archive_sha256'] and
             after['report']['experiment']['report_sha256']==draft['expected_report_sha256'],'report_mismatch')
     with ZipFile(io.BytesIO(data)) as z:
-        require(z.namelist()==['Experiment.exe','Target.exe','surface.tsv'] and all(
+        require(z.namelist()==['Experiment.exe','Target.exe']+[name for name,_ in files] and all(
             f.orig_filename==f.filename and f.compress_type==ZIP_STORED and not f.flag_bits&1 and
             0<f.file_size==f.compress_size<=len(data) for f in z.infolist()),'invalid_adaptation')
         require(sha(z.read('Experiment.exe'))==record['runner_sha256'] and
                 sha(z.read('Target.exe'))==record['target_sha256'] and
-                z.read('surface.tsv')==draft['surface_tsv'].encode(),'workspace_mismatch')
+                all(z.read(name)==content for name,content in files),'workspace_mismatch')
     info={k:record[k] for k in ('vm','source','experiment_id','goal_sha256','policy_sha256','target_sha256',
                                       'runner_sha256','label','console_digest','operation')}
     info.update(schema='vmhand-adaptation-1',discovery_summary=before['report']['summary_sha256'],
                 archive_sha256=digest,expected_report_sha256=draft['expected_report_sha256'],
-                pair=draft['candidate_pairs'][0],match='not_tested')
+                match='not_tested',**selection)
     receipt=dict(contract_sha256=approved,derived_sha256=sha(canonical(info)),
                  source_summary=info['discovery_summary'],archive_sha256=digest)
     require(read(path.with_suffix('.adapt'),1024)==canonical(receipt)+b'\n','adaptation_mismatch')
     return dict(**receipt,vm=vm,source=source,experiment_id=key,summary_sha256=after['report']['summary_sha256'],
-                target_sha256=record['target_sha256'],operation='synthetic_field_readback',
+                target_sha256=record['target_sha256'],operation=('checkbox_off_on_off' if operation==CHECKBOX else 'synthetic_field_readback'),
                 evidence='reviewed_runner_report',dispatched=False,retry_authorized=False)
 
 

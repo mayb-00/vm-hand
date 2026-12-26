@@ -69,7 +69,10 @@ def main():
     cli.add_argument('--config', required=True, type=Path)
     cli.add_argument('--profile', required=True, type=Path)
     cli.add_argument('--reviewed-sha256')
-    cli.add_argument('--adapt-field', nargs=2, metavar=('DISCOVERY','LABEL'))
+    adapt = cli.add_mutually_exclusive_group()
+    adapt.add_argument('--adapt-field', nargs=2, metavar=('DISCOVERY','LABEL'))
+    adapt.add_argument('--adapt-disposable-checkbox', nargs=2, metavar=('DISCOVERY','PUBLIC_NAME'))
+    cli.add_argument('--checkbox-runner',type=Path)
     cli.add_argument('--field-runner',type=Path)
     cli.add_argument('--approve-adaptation')
     cli.add_argument('--precommit',action='store_true')
@@ -102,13 +105,19 @@ def main():
             goal=data.decode('utf8')
             goal_sha=fingerprint(goal)
         expected = args.expected_report_sha256
-        if args.adapt_field is not None:
-            require(args.interactive and args.field_runner and goal_sha and args.reviewed_sha256 is None and
+        from vmhand import adaptation
+        checkbox = args.adapt_disposable_checkbox is not None
+        operation = adaptation.CHECKBOX if checkbox else adaptation.FIELD
+        selection = args.adapt_disposable_checkbox if checkbox else args.adapt_field
+        runner = args.checkbox_runner if checkbox else args.field_runner
+        require((args.field_runner if checkbox else args.checkbox_runner) is None,'invalid_adaptation')
+        if selection is not None:
+            require(args.interactive and runner and goal_sha and args.reviewed_sha256 is None and
                     expected is None and not args.windows_environment and not args.discover_controls and not args.discover_uia and
                     int(args.offer_once)+int(args.precommit)==int(args.approve_adaptation is not None),'invalid_adaptation')
             helper = runpy.run_path(str(here/'adapt.py'))
             reader = Engine(load(args.config))
-            source,label = args.adapt_field
+            source,label = selection
             consent = args.accept_auditable_hid_profile_sha256
             require((args.dedicated_console is None and consent is None) or
                     (args.dedicated_console and consent and digest(checked_path(str(args.dedicated_console)))==consent),
@@ -120,7 +129,7 @@ def main():
                     prior=stream.read(2049)
                 require(len(prior)<=2048,'invalid_goal')
                 source_goal=prior.decode('utf8')
-            record = helper['contract'](reader,args.vm,source,args.experiment_id,label,args.field_runner,goal,consent,args.profile,source_goal)
+            record = helper['contract'](reader,args.vm,source,args.experiment_id,label,runner,goal,consent,args.profile,source_goal,operation=operation)
             if not args.offer_once:
                 if args.precommit:
                     helper['precommit'](reader,record,args.approve_adaptation)
@@ -128,7 +137,7 @@ def main():
                 return
             helper['await_source'](reader,record,args.approve_adaptation,source_goal,
                                    30 if args.wait_source is None else args.wait_source)
-            prepared = helper['derive'](reader,record,args.approve_adaptation,args.field_runner,goal,args.profile,source_goal)
+            prepared = helper['derive'](reader,record,args.approve_adaptation,runner,goal,args.profile,source_goal)
             info = prepared[0]
             args.reviewed_sha256 = info['archive_sha256']
             expected = info['expected_report_sha256']
@@ -143,10 +152,10 @@ def main():
             expected = controls.CONTRACT
         else:
             require(re.fullmatch('[a-f0-9]{64}',expected), 'invalid_report_digest')
-        factory = private_scope if args.adapt_field is not None else scoped
+        factory = private_scope if selection is not None else scoped
         engine = Engine(factory(args.config,args.profile,args.vm,args.experiment_id,args.reviewed_sha256,
                                 interactive=args.interactive))
-        if args.adapt_field is not None:
+        if selection is not None:
             require(engine.policy.fingerprint == info['policy_sha256'] and
                     engine.policy.profile_hash == record['profile_sha256'],'policy_changed')
         engine.cold_memory_wait = args.cold_memory_wait
@@ -157,7 +166,7 @@ def main():
                     'explicit_hid_consent_required')
             cycle.console = runpy.run_path(str(here/'seat.py'))['Dedicated'](
                 cycle, args.dedicated_console, args.accept_auditable_hid_profile_sha256)
-        if args.adapt_field is not None:
+        if selection is not None:
             from vmhand.queue import paths
             cycle.linked_stops=(paths(reader,args.vm,source)[2],)
             cycle.check_stop()

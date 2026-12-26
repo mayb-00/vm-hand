@@ -34,7 +34,10 @@ class AdaptTests(TestCase):
         self.profile=cfg.parent/'test.profile'
         self.profile.write_bytes(b'profile')
         self.source_goal='discover' if self._testMethodName.startswith('test_chain') else None
-        self.record=adapt['contract'](e,'lab','source001','fieldnext','Text',self.runner,'test',None,self.profile,self.source_goal)
+        self.checkbox=self._testMethodName.startswith('test_chain_checkbox')
+        operation='disposable-checkbox' if self.checkbox else 'probe-field'
+        self.record=adapt['contract'](e,'lab','source001','fieldnext','Text',self.runner,'test',None,self.profile,
+                                      self.source_goal,operation=operation)
         adapt['precommit'](e,self.record,self.record['contract_sha256'])
         e.experiment_report.assert_not_called()
 
@@ -114,6 +117,46 @@ class AdaptTests(TestCase):
             path.with_suffix('.adapt').write_bytes(b'invalid')
             with self.assertRaisesRegex(Denied,'adaptation_mismatch'):
                 self.e.verify_adaptation(*args)
+        self.e.apply.assert_not_called()
+
+    def test_chain_checkbox_separate_authority_and_four_file_proof(self):
+        from vmhand import queue
+        from unittest.mock import patch
+        record=self.record
+        self.assertEqual(record['transition'],'off-on-off')
+        self.assertIs(record['disposable_target'],True)
+        approved=record['contract_sha256']
+        self.assertNotEqual(adapt['contract'](self.e,'lab','source001','fieldnext','Text',self.runner,'test',
+                                              None,self.profile,'discover')['contract_sha256'],approved)
+        before=dict(next_step='deliver',operator_retired=True,status='verified',report=self.e.experiment_report.return_value)
+        with patch('vmhand.watch.Listener'),patch('vmhand.mission.follow',return_value=before):
+            with self.assertRaisesRegex(Denied,'source_not_verified'):
+                adapt['confirm_source'](self.e,record,'discover')
+            self.status.pop('controls')
+            self.status.update(contract=controls.AUTOMATION,automation=controls.decode_uia(
+                b'VHU1\n0 -1 50032 1 0 0 0 0\n1 0 50002 1 0 0 1 0\n'))
+            queue.paths(self.e,'lab','source001')[4].touch()
+            adapt['await_source'](self.e,record,approved,'discover',10)
+            args=(self.e,record,approved,self.runner,'test',self.profile,'discover')
+            info,blob,total=adapt['derive'](*args)
+            self.assertEqual(adapt['derive'](*args),(info,blob,total))
+            with ZipFile(io.BytesIO(blob)) as z:
+                self.assertEqual(z.namelist(),['Experiment.exe','Target.exe','approved.sha256','checkbox.tsv'])
+                self.assertEqual(z.read('approved.sha256'),record['target_sha256'].encode())
+                self.assertEqual(z.read('checkbox.tsv').split(b'\t')[3:],[b'1',b'Text\n'])
+            with self.assertRaisesRegex(Denied,'approval_mismatch'):
+                adapt['stage'](self.e,(info,blob,total+1),info['approval_sha256'],record)
+            adapt['stage'](self.e,(info,blob,total),info['approval_sha256'],record)
+        self.assertEqual(workspace.verify(self.e.policy,self.e.policy.target('lab'),'fieldnext')[0]['files'],4)
+        after=dict(next_step='deliver',mode='interactive',report=dict(archive_sha256=info['archive_sha256'],
+                   summary_sha256='d'*64,experiment=dict(report_sha256=info['expected_report_sha256'])))
+        with patch('vmhand.mission.follow',side_effect=[before,after]*3):
+            result=self.e.verify_adaptation('lab','fieldnext','test','discover',approved)
+            self.assertEqual(result['operation'],'checkbox_off_on_off')
+            self.assertFalse(result['dispatched'])
+            after['report']['experiment']['report_sha256']='0'*64
+            with self.assertRaisesRegex(Denied,'report_mismatch'):
+                self.e.verify_adaptation('lab','fieldnext','test','discover',approved)
         self.e.apply.assert_not_called()
 
     def test_chain_transient_read_failure_is_consumed(self):

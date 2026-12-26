@@ -169,6 +169,8 @@ python -I operator/form.py <目标绝对路径> <SHA256> <新目录绝对路径>
 python -I operator/launch.py --config <目的邀请策略> --profile <本机配置> --goal-file <目的目标文件> --interactive --source-goal-file <源目标文件> --adapt-field <源编号> <公开标签> --field-runner <受审Experiment.exe> lab <目的编号>
 ```
 
+可丢弃 UIA 复选框使用**不同的前置合同**：将 `--adapt-field <源编号> <公开标签> --field-runner <受审Experiment.exe>` 换为 `--adapt-disposable-checkbox <源编号> <准确公开名称> --checkbox-runner <受审复选框Experiment.exe>`，源邀请使用 `--discover-uia`。必须先读下文的可丢弃条件。受审复选框运行器为 `guest/discover.ps1 -CheckboxPlan ... -DisposableTarget` 构建出的 `Experiment.exe`，计划在运行时读取而非编入程序。合同固定一项验证、两次切换、关→开→关，独立检查唯一候选、四文件内容及新归档证明；不根据失败或标签推断另一种操作，不把正常退出当作还原系统设置的证据。
+
 专属登录每次仍须独立提供校准及显式摘要确认。默认返回 `contract_sha256`，不读取尚不存在的探查结果，不登记或派发。只有本机操作者审核后，才可原命令追加 `--precommit --approve-adaptation <合同摘要>`。仅登记前置条件，不创建邀请；出现原任务进度、残留保护或部分记录则停止。随后按常规单独进行源探查。事先获准的本机工作流可在源成功后调用上述原命令，改为追加 `--offer-once --approve-adaptation <同一摘要>`，不再手工重编译、拼包或逐次输入工作包摘要。它只接受唯一候选，绑定源包、目标、控制树、运行器、策略、配置和目标，独占登记后才发出目的邀请；模型仍须用精确目标调用 `pursue_goal`。候选不证明标签匹配，来宾还须在相同投影下验证唯一标签、空白可编辑状态、非密码及写入回读。仅合成样本，不提交。
 
 可在源任务开始前预先启动目的操作者：最后的 `--offer-once` 命令再加 `--wait-source 900`，订阅原目录事件等待源任务退休（1～900 秒，默认 30），不占用虚拟机。源任务必须使用精确的源目标邀请。`.continuation` 在等待前独占落盘，停止、超时或失败也不重放。没有源成功报告、已退休标记或原目标绑定，就不创建目的邀请。源和目的中的任一停止标记会阻止后续检查点；已派发的动作不会被强杀。两次申请仍由模型分别作出，操作者不会替模型提交。
